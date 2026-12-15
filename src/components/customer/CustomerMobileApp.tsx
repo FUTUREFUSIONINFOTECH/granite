@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { BRANCH_SCENE_IMAGES, HERO_SHOWROOM_IMAGE } from '../../data/seedData';
+import { BRAND_LOGO_IMAGE, BRANCH_SCENE_IMAGES, HERO_SHOWROOM_IMAGE } from '../../data/seedData';
 import {
   GraniteFinish,
   GraniteProduct,
@@ -298,8 +298,8 @@ export const CustomerMobileApp: React.FC = () => {
 
   const mobileContent = (
     <div className="relative flex flex-col h-full bg-[var(--sc-bg)] text-[var(--sc-ink)] overflow-hidden">
-      {/* Clean Sticky Mobile Top App Bar (54px — zero fake phone status bars) */}
-      <header className="h-[54px] shrink-0 px-4 bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] flex items-center justify-between z-20">
+      {/* Clean Sticky Mobile Top App Bar */}
+      <header className="h-[60px] shrink-0 px-3.5 bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] flex items-center justify-between z-20">
         {sheetProduct ? (
           <button
             onClick={() => setSheetProduct(null)}
@@ -309,16 +309,23 @@ export const CustomerMobileApp: React.FC = () => {
             <span className="truncate max-w-[190px]">{sheetProduct.name}</span>
           </button>
         ) : (
-          <div className="min-w-0">
-            <span className="font-editorial text-[21px] font-semibold tracking-tight text-[var(--sc-ink)] block leading-none">
-              StoneCraft
-            </span>
-            <button
-              onClick={() => setTab('stores')}
-              className="text-[10px] text-[var(--sc-ink-muted)] hover:text-[var(--sc-accent)] truncate block mt-0.5 text-left"
-            >
-              {activeBranchObj ? activeBranchObj.name : `${approvedStores.length} Store Branches`}
-            </button>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={BRAND_LOGO_IMAGE}
+              alt="Granite Zone"
+              className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-black/15 shrink-0"
+            />
+            <div className="min-w-0">
+              <span className="font-editorial text-[19px] font-semibold tracking-tight text-[var(--sc-ink)] block leading-none truncate">
+                Granite Zone
+              </span>
+              <button
+                onClick={() => setTab('stores')}
+                className="text-[10px] text-[var(--sc-ink-muted)] hover:text-[var(--sc-accent)] truncate block mt-0.5 text-left"
+              >
+                {activeBranchObj ? activeBranchObj.name : `${approvedStores.length} Store Branches`}
+              </button>
+            </div>
           </div>
         )}
 
@@ -712,7 +719,7 @@ export const CustomerMobileApp: React.FC = () => {
         {tab === 'stores' && (
           <div className="space-y-4">
             <div>
-              <h3 className="text-lg font-semibold text-[var(--sc-ink)]">StoneCraft Branches</h3>
+              <h3 className="text-lg font-semibold text-[var(--sc-ink)]">Granite Zone Branches</h3>
               <p className="text-xs text-[var(--sc-ink-muted)] mt-0.5">
                 Order directly from the showroom or stockyard nearest your site.
               </p>
@@ -1685,7 +1692,7 @@ export const CustomerMobileApp: React.FC = () => {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--sc-accent)]">
-                    Customer Mobile UI
+                    Granite Zone Mobile App
                   </p>
                   <button
                     onClick={() => setPhoneViewportFrame(false)}
@@ -1696,14 +1703,25 @@ export const CustomerMobileApp: React.FC = () => {
                   </button>
                 </div>
 
-                <div>
-                  <h2 className="font-editorial text-3xl font-semibold text-[var(--sc-ink)] leading-tight">
-                    Luxury Stone Shopping in Your Pocket
-                  </h2>
-                  <p className="text-xs text-[var(--sc-ink-muted)] leading-relaxed mt-2">
-                    Curated granite photography, instant Room Studio previews, branch stock filtering, and live 9-stage A-frame delivery tracking.
-                  </p>
+                <div className="flex items-center gap-4">
+                  <img
+                    src={BRAND_LOGO_IMAGE}
+                    alt="Granite Zone"
+                    className="w-20 h-20 rounded-2xl object-cover shadow-lg ring-1 ring-black/15 shrink-0"
+                  />
+                  <div>
+                    <h2 className="font-editorial text-2xl font-semibold text-[var(--sc-ink)] leading-tight">
+                      Granite Zone
+                    </h2>
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--sc-accent)] mt-1">
+                      Premium Granite &amp; Stone
+                    </p>
+                  </div>
                 </div>
+
+                <p className="text-xs text-[var(--sc-ink-muted)] leading-relaxed">
+                  Curated granite photography, instant Room Studio previews, branch stock filtering, and live 9-stage A-frame delivery tracking.
+                </p>
 
                 {/* Live Quick Branch Switcher */}
                 <div className="bg-[var(--sc-surface)] border border-[var(--sc-border)] rounded-2xl p-4 space-y-2.5">
@@ -1749,7 +1767,7 @@ export const CustomerMobileApp: React.FC = () => {
           <div className="w-full h-full flex flex-col gap-3 overflow-hidden">
             <div className="flex items-center justify-between shrink-0">
               <p className="text-xs font-medium text-[var(--sc-ink-muted)]">
-                StoneCraft Customer App · Expanded Touch Layout
+                Granite Zone Customer App · Expanded Touch Layout
               </p>
               <button
                 onClick={() => setPhoneViewportFrame(true)}

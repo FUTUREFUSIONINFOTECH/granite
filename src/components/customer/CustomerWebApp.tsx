@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { HERO_SHOWROOM_IMAGE, KITCHEN_SCENE_IMAGE } from '../../data/seedData';
+import { BRAND_LOGO_IMAGE, HERO_SHOWROOM_IMAGE, KITCHEN_SCENE_IMAGE } from '../../data/seedData';
 import {
   GraniteFinish,
   GraniteProduct,
@@ -305,14 +305,26 @@ export const CustomerWebApp: React.FC<CustomerWebAppProps> = ({
             <section className="grid grid-cols-1 lg:grid-cols-12 items-stretch rounded-3xl overflow-hidden border border-[var(--sc-border)] bg-[var(--sc-hero)] text-[#FAF9F6]">
               <div className="lg:col-span-5 p-7 sm:p-10 lg:p-12 flex flex-col justify-between">
                 <div className="space-y-4">
-                  <p className="text-[11px] font-medium tracking-[0.16em] text-[var(--sc-accent-light)] uppercase">
-                    StoneCraft Granite &amp; Marble Gallery
-                  </p>
+                  <div className="flex items-center gap-4">
+                    <img
+                      src={BRAND_LOGO_IMAGE}
+                      alt="Granite Zone Crest"
+                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover shadow-xl ring-1 ring-white/20 shrink-0"
+                    />
+                    <div>
+                      <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--sc-accent-light)] uppercase">
+                        Granite Zone
+                      </p>
+                      <p className="text-xs text-stone-300 mt-0.5">
+                        Premium Granite &amp; Stone Gallery
+                      </p>
+                    </div>
+                  </div>
                   <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight text-white leading-[1.06]">
                     Natural Granite Slabs, Previewed Inside Your Space
                   </h1>
                   <p className="text-sm sm:text-[15px] text-stone-300 leading-relaxed max-w-md">
-                    Order calibrated 18mm–30mm granite slabs directly from our StoneCraft branches and stockyards. Visualize real finishes inside 10 rooms before checkout.
+                    Order calibrated 18mm–30mm granite slabs directly from our Granite Zone branches and stockyards. Visualize real finishes inside 10 rooms before checkout.
                   </p>
                 </div>
 
@@ -690,7 +702,7 @@ export const CustomerWebApp: React.FC<CustomerWebAppProps> = ({
           <div className="space-y-6">
             <div className="border-b border-[var(--sc-border)] pb-4">
               <p className="text-xs font-medium tracking-wider text-[var(--sc-accent)] uppercase">
-                StoneCraft Showroom &amp; Yard Network
+                Granite Zone Showroom &amp; Yard Network
               </p>
               <h2 className="text-3xl font-semibold text-[var(--sc-ink)] mt-1">
                 Our Store Branches &amp; Stockyards

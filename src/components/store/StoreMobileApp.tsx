@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { BRANCH_SCENE_IMAGES, HERO_SHOWROOM_IMAGE } from '../../data/seedData';
+import { BRAND_LOGO_IMAGE, BRANCH_SCENE_IMAGES, HERO_SHOWROOM_IMAGE } from '../../data/seedData';
 import {
   DeliveryStatus,
   GraniteColorFamily,
@@ -387,12 +387,14 @@ export const StoreMobileApp: React.FC = () => {
 
   const mobileContent = (
     <div className="relative flex flex-col h-full bg-[var(--sc-bg)] text-[var(--sc-ink)] overflow-hidden">
-      {/* Clean Modern App Top Bar (54px — no fake notch bar) */}
-      <header className="h-[54px] shrink-0 px-4 bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] flex items-center justify-between gap-2 z-20">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] flex items-center justify-center shrink-0">
-            <StoreIcon className="w-4 h-4 text-[var(--sc-accent-light)]" />
-          </div>
+      {/* Clean Modern App Top Bar */}
+      <header className="h-[60px] shrink-0 px-3.5 bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] flex items-center justify-between gap-2 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src={BRAND_LOGO_IMAGE}
+            alt="Granite Zone"
+            className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-black/15 shrink-0"
+          />
           <div className="min-w-0">
             <select
               value={activeStore.id}
@@ -407,7 +409,7 @@ export const StoreMobileApp: React.FC = () => {
               ))}
             </select>
             <p className="text-[10px] text-[var(--sc-ink-muted)] truncate leading-none mt-0.5">
-              {activeStore.branchCode || 'BRANCH'} · Staff App
+              Granite Zone · {activeStore.branchCode || 'BRANCH'}
             </p>
           </div>
         </div>
@@ -1841,7 +1843,7 @@ export const StoreMobileApp: React.FC = () => {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--sc-accent)]">
-                    Store Staff Mobile UI
+                    Granite Zone Staff App
                   </p>
                   <button
                     onClick={() => setPhoneFrame(false)}
@@ -1852,14 +1854,25 @@ export const StoreMobileApp: React.FC = () => {
                   </button>
                 </div>
 
-                <div>
-                  <h2 className="font-editorial text-3xl font-semibold text-[var(--sc-ink)] leading-tight">
-                    Branch Yard &amp; Dispatch Companion
-                  </h2>
-                  <p className="text-xs text-[var(--sc-ink-muted)] leading-relaxed mt-2">
-                    Manage slab pricing, yard inventory adjustments, instant order confirmations, GST invoices, and A-frame delivery POD from the showroom floor.
-                  </p>
+                <div className="flex items-center gap-4">
+                  <img
+                    src={BRAND_LOGO_IMAGE}
+                    alt="Granite Zone"
+                    className="w-20 h-20 rounded-2xl object-cover shadow-lg ring-1 ring-black/15 shrink-0"
+                  />
+                  <div>
+                    <h2 className="font-editorial text-2xl font-semibold text-[var(--sc-ink)] leading-tight">
+                      Granite Zone Staff
+                    </h2>
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--sc-accent)] mt-1">
+                      Branch Yard &amp; Dispatch
+                    </p>
+                  </div>
                 </div>
+
+                <p className="text-xs text-[var(--sc-ink-muted)] leading-relaxed">
+                  Manage slab pricing, yard inventory adjustments, instant order confirmations, GST invoices, and A-frame delivery POD from the showroom floor.
+                </p>
 
                 <div className="bg-[var(--sc-surface)] border border-[var(--sc-border)] rounded-2xl p-4 space-y-2.5">
                   <p className="text-xs font-semibold text-[var(--sc-ink)]">Switch Working Branch</p>
@@ -1888,7 +1901,7 @@ export const StoreMobileApp: React.FC = () => {
           <div className="w-full h-full flex flex-col gap-3 overflow-hidden">
             <div className="flex items-center justify-between shrink-0">
               <p className="text-xs font-medium text-[var(--sc-ink-muted)]">
-                StoneCraft Staff Companion · Expanded Touch Layout
+                Granite Zone Staff Companion · Expanded Touch Layout
               </p>
               <button
                 onClick={() => setPhoneFrame(true)}

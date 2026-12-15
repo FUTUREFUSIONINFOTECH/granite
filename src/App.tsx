@@ -7,6 +7,7 @@ import { StoreWebApp } from './components/store/StoreWebApp';
 import { StoreMobileApp } from './components/store/StoreMobileApp';
 import { AdminWebApp } from './components/admin/AdminWebApp';
 import { ThemeColorPicker } from './components/common/ThemeColorPicker';
+import { BRAND_LOGO_IMAGE } from './data/seedData';
 import { AppPlatformMode } from './types/granite';
 
 const PlatformShell: React.FC = () => {
@@ -82,16 +83,28 @@ const PlatformShell: React.FC = () => {
       </div>
 
       {/* Strict 3-Zone Main Top Navigation Bar */}
-      <header className="bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-8 sticky top-0 z-40 no-print shrink-0">
-        {/* Zone 1: Single Text Brand Wordmark */}
+      <header className="bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] px-4 sm:px-8 h-[68px] sm:h-[78px] flex items-center justify-between gap-6 sticky top-0 z-40 no-print shrink-0">
+        {/* Zone 1: Prominent Granite Zone Logo + Wordmark */}
         <button
           onClick={() => {
             setAppMode('customer-web');
             setCustomerTab('shop');
           }}
-          className="font-editorial text-2xl sm:text-[26px] font-semibold tracking-tight text-[var(--sc-ink)] whitespace-nowrap shrink-0 text-left"
+          className="flex items-center gap-3 shrink-0 text-left"
         >
-          StoneCraft
+          <img
+            src={BRAND_LOGO_IMAGE}
+            alt="Granite Zone Logo"
+            className="w-12 h-12 sm:w-[58px] sm:h-[58px] rounded-xl object-cover shadow-md ring-1 ring-black/15 shrink-0"
+          />
+          <div>
+            <span className="font-editorial text-xl sm:text-[26px] font-semibold tracking-tight text-[var(--sc-ink)] leading-none block whitespace-nowrap">
+              Granite Zone
+            </span>
+            <span className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] uppercase text-[var(--sc-accent)] block mt-1 whitespace-nowrap">
+              Premium Granite &amp; Stone
+            </span>
+          </div>
         </button>
 
         {/* Zone 2: 4–5 Single-Line Navigation Links */}
@@ -243,9 +256,17 @@ const PlatformShell: React.FC = () => {
         <footer className="border-t border-[var(--sc-border)] bg-[var(--sc-surface)] px-4 sm:px-8 py-6 text-xs text-[var(--sc-ink-muted)] no-print">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="font-editorial text-base font-semibold text-[var(--sc-ink)]">StoneCraft</span>
-              <span>·</span>
-              <span>© 2026 StoneCraft Granite Gallery · Branches, Staff &amp; Owner Platform</span>
+              <img
+                src={BRAND_LOGO_IMAGE}
+                alt="Granite Zone"
+                className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-black/10 shrink-0"
+              />
+              <div>
+                <span className="font-editorial text-base font-semibold text-[var(--sc-ink)] block leading-tight">
+                  Granite Zone
+                </span>
+                <span>© 2026 Granite Zone · Premium Granite &amp; Stone · Branches, Staff &amp; Owner Platform</span>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-5">
               <button onClick={() => setAppMode('customer-web')} className="hover:text-[var(--sc-ink)]">

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { BRAND_LOGO_IMAGE } from '../../data/seedData';
 import {
   DeliveryStatus,
   GraniteColorFamily,
@@ -335,6 +336,21 @@ export const StoreWebApp: React.FC = () => {
 
       {/* Left Sidebar */}
       <aside className="lg:w-64 shrink-0 bg-[var(--sc-surface)] border-b lg:border-b-0 lg:border-r border-[var(--sc-border)] p-4 space-y-4">
+        <div className="flex items-center gap-3 pb-3 border-b border-[var(--sc-border)]">
+          <img
+            src={BRAND_LOGO_IMAGE}
+            alt="Granite Zone"
+            className="w-12 h-12 rounded-xl object-cover shadow-sm ring-1 ring-black/10 shrink-0"
+          />
+          <div>
+            <p className="font-editorial text-lg font-semibold text-[var(--sc-ink)] leading-tight">
+              Granite Zone
+            </p>
+            <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--sc-accent)]">
+              Staff Portal
+            </p>
+          </div>
+        </div>
         <div className="space-y-1.5 pb-3 border-b border-[var(--sc-border)]">
           <label className="text-[11px] font-medium text-[var(--sc-ink-muted)] block">
             Staff Working Branch

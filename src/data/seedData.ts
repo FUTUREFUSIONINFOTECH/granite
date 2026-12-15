@@ -31,6 +31,8 @@ import graniteSteelGreyImg from '../assets/images/granite_steel_grey_leather_179
 import graniteEmeraldPearlImg from '../assets/images/granite_emerald_pearl_1797329718630.jpg';
 import graniteColonialGoldImg from '../assets/images/granite_colonial_gold_1797329717538.jpg';
 
+export const BRAND_LOGO_IMAGE = './assets/aistudio/WhatsApp_Image_2026-12-15_at_6.59.50_PM_86efe558.jpeg';
+
 export const HERO_SHOWROOM_IMAGE = heroShowroomImg;
 export const KITCHEN_SCENE_IMAGE = kitchenSceneImg;
 export const HALL_SCENE_IMAGE = hallSceneImg;
@@ -99,7 +101,7 @@ export const INITIAL_STORES: Store[] = [
     isMainBranch: true,
     name: 'Jigani Main Quarry & Showroom',
     ownerName: 'Raghavan Sundaram (Head Manager)',
-    email: 'jigani@stonecraft.in',
+    email: 'jigani@granitezone.in',
     phone: '+91 98450 41290',
     city: 'Jigani · Bengaluru South',
     address: 'Plot 42, Jigani Granite Industrial Area, Bannerghatta Rd, Bengaluru 560105',
@@ -118,7 +120,7 @@ export const INITIAL_STORES: Store[] = [
     isMainBranch: false,
     name: 'Whitefield Design Studio',
     ownerName: 'Karthikeyan N. (Branch Manager)',
-    email: 'whitefield@stonecraft.in',
+    email: 'whitefield@granitezone.in',
     phone: '+91 94431 20884',
     city: 'Whitefield · East Bengaluru',
     address: 'No. 19, ITPL Main Road, Brookefield Granite Studio, Bengaluru 560066',
@@ -137,7 +139,7 @@ export const INITIAL_STORES: Store[] = [
     isMainBranch: false,
     name: 'Peenya Industrial Stockyard',
     ownerName: 'Prakash Reddy (Yard Manager)',
-    email: 'peenya@stonecraft.in',
+    email: 'peenya@granitezone.in',
     phone: '+91 99082 77310',
     city: 'Peenya · North Bengaluru',
     address: 'Survey 118, Peenya 2nd Stage Stone Yard, Tumkur Rd, Bengaluru 560058',
@@ -156,7 +158,7 @@ export const INITIAL_STORES: Store[] = [
     isMainBranch: false,
     name: 'Hosur Highway Granite Depot',
     ownerName: 'Mahendra Rathore (Branch Manager)',
-    email: 'hosur@stonecraft.in',
+    email: 'hosur@granitezone.in',
     phone: '+91 98290 65120',
     city: 'Hosur SIPCOT · Highway Hub',
     address: 'Plot 84, SIPCOT Phase II Granite Corridor, Hosur 635109',

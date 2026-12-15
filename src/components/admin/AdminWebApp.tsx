@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { BRAND_LOGO_IMAGE } from '../../data/seedData';
 import { formatCurrency } from '../../utils/stoneTexture';
 import { ThemeColorPicker } from '../common/ThemeColorPicker';
 
@@ -88,14 +89,14 @@ export const AdminWebApp: React.FC = () => {
       isMainBranch: false,
       name: newBranchForm.name.trim(),
       ownerName: newBranchForm.ownerName.trim() || 'Branch Supervisor',
-      email: newBranchForm.email.trim() || 'branch@stonecraft.in',
+      email: newBranchForm.email.trim() || 'branch@granitezone.in',
       phone: newBranchForm.phone.trim() || '+91 98450 11223',
       city: newBranchForm.city.trim() || 'Bengaluru',
       address: newBranchForm.address.trim() || 'Granite Stockyard & Showroom',
       gstNumber: '29AABCS4821F1Z5',
       description:
         newBranchForm.description.trim() ||
-        'StoneCraft Granite Gallery branch showroom & slab yard.',
+        'Granite Zone branch showroom & slab yard.',
     });
     setNewBranchForm({
       name: '',
@@ -122,13 +123,20 @@ export const AdminWebApp: React.FC = () => {
 
       {/* Owner Console Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--sc-border)] pb-4">
-        <div>
-          <p className="text-xs font-medium tracking-wider text-[var(--sc-accent)] uppercase">
-            Store Owner Administration
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--sc-ink)] mt-0.5">
-            StoneCraft Owner Console &amp; Branch Network
-          </h1>
+        <div className="flex items-center gap-4">
+          <img
+            src={BRAND_LOGO_IMAGE}
+            alt="Granite Zone"
+            className="w-16 h-16 rounded-2xl object-cover shadow-md ring-1 ring-black/15 shrink-0"
+          />
+          <div>
+            <p className="text-xs font-medium tracking-wider text-[var(--sc-accent)] uppercase">
+              Store Owner Administration
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--sc-ink)] mt-0.5">
+              Granite Zone Owner Console &amp; Branch Network
+            </h1>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -277,7 +285,7 @@ export const AdminWebApp: React.FC = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <p className="text-xs text-[var(--sc-ink-muted)]">
-              Manage all branches belonging to StoneCraft Granite Gallery. Customers can order directly from active branches.
+              Manage all branches belonging to Granite Zone. Customers can order directly from active branches.
             </p>
             <button
               onClick={() => setAddBranchOpen(true)}
@@ -559,7 +567,7 @@ export const AdminWebApp: React.FC = () => {
                     onClick={() => {
                       resolveTicket(
                         t.id,
-                        resolutionNotes[t.id] || 'Resolved by StoneCraft Owner desk.'
+                        resolutionNotes[t.id] || 'Resolved by Granite Zone Owner desk.'
                       );
                       showToast('Ticket marked resolved.');
                     }}
@@ -587,7 +595,7 @@ export const AdminWebApp: React.FC = () => {
             className="bg-[var(--sc-surface)] border border-[var(--sc-border)] rounded-2xl max-w-md w-full p-6 space-y-4"
           >
             <div className="flex items-center justify-between border-b border-[var(--sc-border)] pb-3">
-              <h3 className="text-lg font-semibold">Add New StoneCraft Branch</h3>
+              <h3 className="text-lg font-semibold">Add New Granite Zone Branch</h3>
               <button type="button" onClick={() => setAddBranchOpen(false)}>
                 <X className="w-5 h-5 text-[var(--sc-ink-muted)]" />
               </button>

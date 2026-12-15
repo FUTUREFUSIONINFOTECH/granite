@@ -796,7 +796,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     const url = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;
-    a.download = `stonecraft-${environment.toLowerCase().replace(/\s+/g, '-')}-${selectedProduct?.sku || 'granite'}.png`;
+    a.download = `granite-zone-${environment.toLowerCase().replace(/\s+/g, '-')}-${selectedProduct?.sku || 'granite'}.png`;
     a.click();
     showFeedback('High-definition room snapshot downloaded as PNG.');
   };
@@ -820,7 +820,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   };
 
   const handleShare = async () => {
-    const text = `StoneCraft Room Preview: ${selectedProduct?.name} (${selectedProduct?.finish}) on ${surface} in ${environment}.`;
+    const text = `Granite Zone Room Preview: ${selectedProduct?.name} (${selectedProduct?.finish}) on ${surface} in ${environment}.`;
     try {
       await navigator.clipboard.writeText(text);
       showFeedback('Preview specification copied to clipboard.');
