@@ -7,8 +7,8 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
-    // Root path for AI Studio hosting
-    base: '/',
+    // Relative base works on both root hosting (AI Studio) and subpath hosting (GitHub Pages /granite/)
+    base: './',
 
     plugins: [
       react(),
