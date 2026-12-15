@@ -48,7 +48,9 @@ const PlatformShell: React.FC = () => {
   return (
     <div
       className={`flex flex-col bg-[var(--sc-bg)] text-[var(--sc-ink)] transition-colors duration-200 ${
-        isMobileAppMode ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'
+        isMobileAppMode
+          ? 'h-[100dvh] overflow-hidden md:h-auto md:min-h-screen md:overflow-visible'
+          : 'min-h-screen'
       }`}
     >
       {/* Slim Architectural Platform & Theme Bar */}
@@ -215,7 +217,13 @@ const PlatformShell: React.FC = () => {
       )}
 
       {/* Active Application Viewport */}
-      <main className={isMobileAppMode ? 'flex-1 min-h-0 overflow-hidden' : 'flex-1'}>
+      <main
+        className={
+          isMobileAppMode
+            ? 'flex-1 min-h-0 overflow-hidden md:overflow-visible md:flex md:flex-col'
+            : 'flex-1'
+        }
+      >
         {appMode === 'customer-web' && (
           <CustomerWebApp
             activeTab={customerTab}

@@ -221,7 +221,13 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     urlsToLoad.forEach((url) => {
       if (!url || imageCacheRef.current.has(url)) return;
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      const isExternal =
+        /^https?:\/\//i.test(url) &&
+        typeof window !== 'undefined' &&
+        !url.startsWith(window.location.origin);
+      if (isExternal) {
+        img.crossOrigin = 'anonymous';
+      }
       img.onload = () => {
         imageCacheRef.current.set(url, img);
         setRenderTick((t) => t + 1);

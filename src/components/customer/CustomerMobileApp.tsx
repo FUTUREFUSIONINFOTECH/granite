@@ -34,6 +34,7 @@ import {
   PaymentMethod,
 } from '../../types/granite';
 import { formatCurrency } from '../../utils/stoneTexture';
+import { AndroidPhoneFrame } from '../common/AndroidPhoneFrame';
 import { StoneImage } from '../common/StoneImage';
 import { ThemeColorPicker } from '../common/ThemeColorPicker';
 import { RoomPreviewStudio } from '../preview/RoomPreviewStudio';
@@ -352,7 +353,7 @@ export const CustomerMobileApp: React.FC = () => {
       </header>
 
       {/* Main Scrollable Feed */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 pb-6 space-y-5">
+      <div className="flex-1 overflow-y-auto no-scrollbar px-3.5 py-3.5 pb-6 space-y-4">
         {toast && (
           <div className="sticky top-0 z-30 flex items-center gap-2 px-3.5 py-2.5 bg-[var(--sc-hero)] text-white text-xs font-medium rounded-xl shadow-md">
             <CheckCircle2 className="w-4 h-4 text-[var(--sc-accent-light)] shrink-0" />
@@ -1665,18 +1666,19 @@ export const CustomerMobileApp: React.FC = () => {
   );
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--sc-bg)]">
+    <div className="h-full md:flex-1 w-full flex flex-col overflow-hidden md:overflow-visible bg-[var(--sc-bg)]">
       {/* Real Mobile Viewport (<md): Zero nested borders or double scroll */}
       <div className="md:hidden h-full w-full overflow-hidden">{mobileContent}</div>
 
-      {/* Desktop Studio Presentation (fits 100% inside viewport height — ZERO outer page scroll) */}
-      <div className="hidden md:flex h-full w-full max-w-7xl mx-auto px-6 py-4 gap-6 items-center justify-center overflow-hidden">
+      {/* Desktop Studio Presentation */}
+      <div
+        className={`hidden md:flex w-full max-w-7xl mx-auto px-6 py-4 gap-8 items-center justify-center ${
+          phoneViewportFrame ? 'flex-1' : 'h-[calc(100dvh-100px)] overflow-hidden'
+        }`}
+      >
         {phoneViewportFrame ? (
           <>
-            {/* Sleek Glass Phone Frame sized cleanly to viewport */}
-            <div className="w-[392px] h-full max-h-[760px] rounded-[36px] border-[6px] border-[var(--sc-hero)] shadow-2xl overflow-hidden bg-[var(--sc-surface)] shrink-0">
-              {mobileContent}
-            </div>
+            <AndroidPhoneFrame>{mobileContent}</AndroidPhoneFrame>
 
             {/* Clean Architectural Companion Rail on Desktop */}
             <div className="hidden lg:flex flex-col justify-between w-[350px] h-full max-h-[760px] py-2 shrink-0">
@@ -1754,7 +1756,7 @@ export const CustomerMobileApp: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-[var(--sc-border)] bg-[var(--sc-surface)] rounded-xl hover:bg-[var(--sc-surface-muted)]"
               >
                 <Smartphone className="w-3.5 h-3.5" />
-                <span>Phone Preview</span>
+                <span>Android Frame</span>
               </button>
             </div>
             <div className="flex-1 min-h-0 rounded-2xl border border-[var(--sc-border)] overflow-hidden bg-[var(--sc-surface)]">

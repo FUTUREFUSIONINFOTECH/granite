@@ -11,14 +11,64 @@ import {
   SupportTicket,
 } from '../types/granite';
 
-export const HERO_SHOWROOM_IMAGE = '/src/assets/images/hero_granite_showroom_1797321652438.jpg';
-export const KITCHEN_SCENE_IMAGE = '/src/assets/images/room_modern_kitchen_1797321652519.jpg';
-export const HALL_SCENE_IMAGE = '/src/assets/images/room_grand_hall_1797325022511.jpg';
-export const BEDROOM_SCENE_IMAGE = '/src/assets/images/room_luxury_bedroom_1797325022631.jpg';
-export const BATHROOM_SCENE_IMAGE = '/src/assets/images/room_spa_bathroom_1797325023841.jpg';
-export const STAIRCASE_SCENE_IMAGE = '/src/assets/images/room_architectural_staircase_1797325024260.jpg';
-export const OFFICE_SCENE_IMAGE = '/src/assets/images/room_executive_office_1797325022915.jpg';
-export const SHOWROOM_SCENE_IMAGE = '/src/assets/images/room_commercial_showroom_1797325023335.jpg';
+import heroShowroomImg from '../assets/images/hero_granite_showroom_1797321652438.jpg';
+import kitchenSceneImg from '../assets/images/room_modern_kitchen_1797321652519.jpg';
+import hallSceneImg from '../assets/images/room_grand_hall_1797325022511.jpg';
+import bedroomSceneImg from '../assets/images/room_luxury_bedroom_1797325022631.jpg';
+import bathroomSceneImg from '../assets/images/room_spa_bathroom_1797325023841.jpg';
+import staircaseSceneImg from '../assets/images/room_architectural_staircase_1797325024260.jpg';
+import officeSceneImg from '../assets/images/room_executive_office_1797325022915.jpg';
+import showroomSceneImg from '../assets/images/room_commercial_showroom_1797325023335.jpg';
+
+import graniteKashmirWhiteImg from '../assets/images/granite_kashmir_white_1797321651485.jpg';
+import graniteAbsoluteBlackImg from '../assets/images/granite_absolute_black_1797321652106.jpg';
+import graniteViscountGreyImg from '../assets/images/granite_viscount_grey_1797321652835.jpg';
+import graniteTanBrownImg from '../assets/images/granite_tan_brown_1797321651103.jpg';
+import graniteBlackGalaxyImg from '../assets/images/granite_black_galaxy_1797329716938.jpg';
+import graniteImperialRedImg from '../assets/images/granite_imperial_red_1797329716768.jpg';
+import graniteAlaskaWhiteImg from '../assets/images/granite_alaska_white_1797329716495.jpg';
+import graniteSteelGreyImg from '../assets/images/granite_steel_grey_leather_1797329715775.jpg';
+import graniteEmeraldPearlImg from '../assets/images/granite_emerald_pearl_1797329718630.jpg';
+import graniteColonialGoldImg from '../assets/images/granite_colonial_gold_1797329717538.jpg';
+
+export const HERO_SHOWROOM_IMAGE = heroShowroomImg;
+export const KITCHEN_SCENE_IMAGE = kitchenSceneImg;
+export const HALL_SCENE_IMAGE = hallSceneImg;
+export const BEDROOM_SCENE_IMAGE = bedroomSceneImg;
+export const BATHROOM_SCENE_IMAGE = bathroomSceneImg;
+export const STAIRCASE_SCENE_IMAGE = staircaseSceneImg;
+export const OFFICE_SCENE_IMAGE = officeSceneImg;
+export const SHOWROOM_SCENE_IMAGE = showroomSceneImg;
+
+const BUNDLED_IMAGE_BY_FILENAME: Record<string, string> = {
+  'hero_granite_showroom_1797321652438.jpg': heroShowroomImg,
+  'room_modern_kitchen_1797321652519.jpg': kitchenSceneImg,
+  'room_grand_hall_1797325022511.jpg': hallSceneImg,
+  'room_luxury_bedroom_1797325022631.jpg': bedroomSceneImg,
+  'room_spa_bathroom_1797325023841.jpg': bathroomSceneImg,
+  'room_architectural_staircase_1797325024260.jpg': staircaseSceneImg,
+  'room_executive_office_1797325022915.jpg': officeSceneImg,
+  'room_commercial_showroom_1797325023335.jpg': showroomSceneImg,
+  'granite_kashmir_white_1797321651485.jpg': graniteKashmirWhiteImg,
+  'granite_absolute_black_1797321652106.jpg': graniteAbsoluteBlackImg,
+  'granite_viscount_grey_1797321652835.jpg': graniteViscountGreyImg,
+  'granite_tan_brown_1797321651103.jpg': graniteTanBrownImg,
+  'granite_black_galaxy_1797329716938.jpg': graniteBlackGalaxyImg,
+  'granite_imperial_red_1797329716768.jpg': graniteImperialRedImg,
+  'granite_alaska_white_1797329716495.jpg': graniteAlaskaWhiteImg,
+  'granite_steel_grey_leather_1797329715775.jpg': graniteSteelGreyImg,
+  'granite_emerald_pearl_1797329718630.jpg': graniteEmeraldPearlImg,
+  'granite_colonial_gold_1797329717538.jpg': graniteColonialGoldImg,
+};
+
+export function resolveBundledImageUrl(url?: string): string | undefined {
+  if (!url) return url;
+  const match = url.match(/([^/\\]+\.(?:jpg|jpeg|png|webp))$/i);
+  if (match && BUNDLED_IMAGE_BY_FILENAME[match[1]]) {
+    return BUNDLED_IMAGE_BY_FILENAME[match[1]];
+  }
+  return url;
+}
 
 export const BRANCH_SCENE_IMAGES: Record<string, string> = {
   'store-kaveri': HERO_SHOWROOM_IMAGE,
@@ -143,7 +193,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     active: true,
     featured: true,
     tags: ['living room', 'flooring', 'kitchen', 'white', 'garnet'],
-    imageUrl: '/src/assets/images/granite_kashmir_white_1797321651485.jpg',
+    imageUrl: graniteKashmirWhiteImg,
     procedural: {
       baseColor: '#EDEAE2',
       secondaryColor: '#9C9A93',
@@ -175,7 +225,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     active: true,
     featured: true,
     tags: ['countertop', 'kitchen', 'black', 'commercial', 'island'],
-    imageUrl: '/src/assets/images/granite_absolute_black_1797321652106.jpg',
+    imageUrl: graniteAbsoluteBlackImg,
     procedural: {
       baseColor: '#171718',
       secondaryColor: '#2B2B2E',
@@ -207,7 +257,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     active: true,
     featured: true,
     tags: ['hall', 'living room', 'wall', 'bookmatch', 'grey'],
-    imageUrl: '/src/assets/images/granite_viscount_grey_1797321652835.jpg',
+    imageUrl: graniteViscountGreyImg,
     procedural: {
       baseColor: '#7A7D80',
       secondaryColor: '#2E3033',
@@ -239,7 +289,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     active: true,
     featured: true,
     tags: ['staircase', 'flooring', 'brown', 'warm', 'countertop'],
-    imageUrl: '/src/assets/images/granite_tan_brown_1797321651103.jpg',
+    imageUrl: graniteTanBrownImg,
     procedural: {
       baseColor: '#2A1D19',
       secondaryColor: '#6D3F26',
@@ -270,7 +320,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     lowStockThreshold: 300,
     active: true,
     featured: true,
-    imageUrl: '/src/assets/images/granite_black_galaxy_1797329716938.jpg',
+    imageUrl: graniteBlackGalaxyImg,
     tags: ['kitchen', 'countertop', 'galaxy', 'gold flecks', 'ongole'],
     procedural: {
       baseColor: '#131315',
@@ -302,7 +352,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     lowStockThreshold: 200,
     active: true,
     featured: false,
-    imageUrl: '/src/assets/images/granite_imperial_red_1797329716768.jpg',
+    imageUrl: graniteImperialRedImg,
     tags: ['red', 'staircase', 'commercial', 'entrance', 'flooring'],
     procedural: {
       baseColor: '#7A2322',
@@ -334,7 +384,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     lowStockThreshold: 200,
     active: true,
     featured: true,
-    imageUrl: '/src/assets/images/granite_alaska_white_1797329716495.jpg',
+    imageUrl: graniteAlaskaWhiteImg,
     tags: ['imported', 'white', 'bathroom', 'honed', 'premium'],
     procedural: {
       baseColor: '#E5E7E6',
@@ -366,7 +416,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     lowStockThreshold: 250,
     active: true,
     featured: false,
-    imageUrl: '/src/assets/images/granite_steel_grey_leather_1797329715775.jpg',
+    imageUrl: graniteSteelGreyImg,
     tags: ['leather', 'bathroom', 'anti-slip', 'grey', 'flooring'],
     procedural: {
       baseColor: '#565A5E',
@@ -398,7 +448,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     lowStockThreshold: 150,
     active: true,
     featured: false,
-    imageUrl: '/src/assets/images/granite_emerald_pearl_1797329718630.jpg',
+    imageUrl: graniteEmeraldPearlImg,
     tags: ['imported', 'luxury', 'green', 'showroom', '30mm'],
     procedural: {
       baseColor: '#1E2C28',
@@ -430,7 +480,7 @@ export const INITIAL_PRODUCTS: GraniteProduct[] = [
     lowStockThreshold: 200,
     active: true,
     featured: false,
-    imageUrl: '/src/assets/images/granite_colonial_gold_1797329717538.jpg',
+    imageUrl: graniteColonialGoldImg,
     tags: ['gold', 'bedroom', 'living room', 'warm', 'countertop'],
     procedural: {
       baseColor: '#DFD2BD',
@@ -508,7 +558,7 @@ export const INITIAL_ORDERS: Order[] = [
         pricePerSqFt: 290,
         finish: 'Polished',
         thicknessMm: 20,
-        imageUrl: '/src/assets/images/granite_absolute_black_1797321652106.jpg',
+        imageUrl: graniteAbsoluteBlackImg,
       },
     ],
     subtotal: 52200,
@@ -550,7 +600,7 @@ export const INITIAL_ORDERS: Order[] = [
         pricePerSqFt: 245,
         finish: 'Polished',
         thicknessMm: 20,
-        imageUrl: '/src/assets/images/granite_kashmir_white_1797321651485.jpg',
+        imageUrl: graniteKashmirWhiteImg,
       },
     ],
     subtotal: 102900,
@@ -622,7 +672,7 @@ export const INITIAL_ORDERS: Order[] = [
         pricePerSqFt: 275,
         finish: 'Polished',
         thicknessMm: 18,
-        imageUrl: '/src/assets/images/granite_viscount_grey_1797321652835.jpg',
+        imageUrl: graniteViscountGreyImg,
       },
     ],
     subtotal: 99000,
@@ -663,7 +713,7 @@ export const INITIAL_ORDERS: Order[] = [
         pricePerSqFt: 195,
         finish: 'Polished',
         thicknessMm: 20,
-        imageUrl: '/src/assets/images/granite_tan_brown_1797321651103.jpg',
+        imageUrl: graniteTanBrownImg,
       },
     ],
     subtotal: 46800,

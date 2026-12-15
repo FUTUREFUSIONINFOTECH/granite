@@ -10,6 +10,7 @@ import {
   INITIAL_STOCK_MOVEMENTS,
   INITIAL_STORES,
   INITIAL_TICKETS,
+  resolveBundledImageUrl,
 } from '../data/seedData';
 import {
   AppNotification,
@@ -79,7 +80,21 @@ function loadInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_STATE, ...parsed };
+    const merged: PersistedState = { ...DEFAULT_STATE, ...parsed };
+    return {
+      ...merged,
+      products: (merged.products || DEFAULT_STATE.products).map((p) => ({
+        ...p,
+        imageUrl: resolveBundledImageUrl(p.imageUrl),
+      })),
+      orders: (merged.orders || DEFAULT_STATE.orders).map((o) => ({
+        ...o,
+        items: (o.items || []).map((it) => ({
+          ...it,
+          imageUrl: resolveBundledImageUrl(it.imageUrl),
+        })),
+      })),
+    };
   } catch {
     return DEFAULT_STATE;
   }
