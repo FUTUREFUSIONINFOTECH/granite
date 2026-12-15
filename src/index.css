@@ -1,0 +1,189 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* 1. Travertine Bronze (Default) */
+:root,
+[data-theme="bronze"] {
+  --sc-bg: #FAF9F6;
+  --sc-surface: #FFFFFF;
+  --sc-surface-muted: #F4F2EE;
+  --sc-ink: #161615;
+  --sc-ink-muted: #6E6A63;
+  --sc-border: #E5E2DA;
+  --sc-primary: #161615;
+  --sc-primary-hover: #292826;
+  --sc-primary-fg: #FFFFFF;
+  --sc-accent: #8C6239;
+  --sc-accent-light: #D9A773;
+  --sc-accent-soft: rgba(140, 98, 57, 0.12);
+  --sc-topbar: #141413;
+  --sc-hero: #161615;
+}
+
+/* 2. Emerald Quarry */
+[data-theme="emerald"] {
+  --sc-bg: #F3F8F5;
+  --sc-surface: #FFFFFF;
+  --sc-surface-muted: #E9F1EC;
+  --sc-ink: #10241D;
+  --sc-ink-muted: #4C665B;
+  --sc-border: #D5E3DC;
+  --sc-primary: #12382B;
+  --sc-primary-hover: #1A4D3C;
+  --sc-primary-fg: #FFFFFF;
+  --sc-accent: #1B7356;
+  --sc-accent-light: #5CC4A0;
+  --sc-accent-soft: rgba(27, 115, 86, 0.12);
+  --sc-topbar: #0E2920;
+  --sc-hero: #102A21;
+}
+
+/* 3. Sapphire Basalt */
+[data-theme="sapphire"] {
+  --sc-bg: #F3F7FB;
+  --sc-surface: #FFFFFF;
+  --sc-surface-muted: #E9EFF7;
+  --sc-ink: #111D33;
+  --sc-ink-muted: #4E5E7A;
+  --sc-border: #D5DFEE;
+  --sc-primary: #152542;
+  --sc-primary-hover: #1F345C;
+  --sc-primary-fg: #FFFFFF;
+  --sc-accent: #2558A8;
+  --sc-accent-light: #76A5ED;
+  --sc-accent-soft: rgba(37, 88, 168, 0.12);
+  --sc-topbar: #0E192E;
+  --sc-hero: #121E36;
+}
+
+/* 4. Imperial Sienna */
+[data-theme="terracotta"] {
+  --sc-bg: #FCF6F3;
+  --sc-surface: #FFFFFF;
+  --sc-surface-muted: #F6EBE5;
+  --sc-ink: #291612;
+  --sc-ink-muted: #70554E;
+  --sc-border: #EADAD2;
+  --sc-primary: #3B1E18;
+  --sc-primary-hover: #522A22;
+  --sc-primary-fg: #FFFFFF;
+  --sc-accent: #B4482B;
+  --sc-accent-light: #EB8E73;
+  --sc-accent-soft: rgba(180, 72, 43, 0.12);
+  --sc-topbar: #291511;
+  --sc-hero: #2E1712;
+}
+
+/* 5. Amethyst Quartz */
+[data-theme="amethyst"] {
+  --sc-bg: #F8F5FB;
+  --sc-surface: #FFFFFF;
+  --sc-surface-muted: #EFEAF5;
+  --sc-ink: #21162E;
+  --sc-ink-muted: #605173;
+  --sc-border: #E2D9EC;
+  --sc-primary: #2B1B3B;
+  --sc-primary-hover: #3D2754;
+  --sc-primary-fg: #FFFFFF;
+  --sc-accent: #6D3EA3;
+  --sc-accent-light: #BA93E6;
+  --sc-accent-soft: rgba(109, 62, 163, 0.12);
+  --sc-topbar: #1D1229;
+  --sc-hero: #22162F;
+}
+
+/* 6. Aegean Teal */
+[data-theme="ocean"] {
+  --sc-bg: #F3F9F9;
+  --sc-surface: #FFFFFF;
+  --sc-surface-muted: #E6F1F2;
+  --sc-ink: #0E2529;
+  --sc-ink-muted: #4A666B;
+  --sc-border: #D2E3E5;
+  --sc-primary: #103036;
+  --sc-primary-hover: #17444C;
+  --sc-primary-fg: #FFFFFF;
+  --sc-accent: #0F767E;
+  --sc-accent-light: #5AC5CE;
+  --sc-accent-soft: rgba(15, 118, 126, 0.12);
+  --sc-topbar: #0B2226;
+  --sc-hero: #0D272C;
+}
+
+/* 7. Obsidian Gold (Dark Mode) */
+[data-theme="noir"] {
+  --sc-bg: #111214;
+  --sc-surface: #1A1C20;
+  --sc-surface-muted: #24272D;
+  --sc-ink: #F4F2ED;
+  --sc-ink-muted: #A6A29B;
+  --sc-border: #2D3037;
+  --sc-primary: #D4A76A;
+  --sc-primary-hover: #E2BA82;
+  --sc-primary-fg: #111214;
+  --sc-accent: #D4A76A;
+  --sc-accent-light: #E8C592;
+  --sc-accent-soft: rgba(212, 167, 106, 0.16);
+  --sc-topbar: #0B0C0E;
+  --sc-hero: #181A1F;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: var(--sc-bg);
+    color: var(--sc-ink);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide horizontal scrollbars for clean touch carousels while preserving scrollability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Sleek subtle scrollbar for desktop panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 116, 108, 0.28);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 116, 108, 0.45);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
