@@ -5,13 +5,16 @@ import {
   Check,
   Columns2,
   Eye,
+  EyeOff,
   Grid2x2,
   Layers,
   Maximize2,
   Move,
+  RotateCcw,
   RotateCw,
   Share2,
   ShoppingBag,
+  Sparkles,
   Sun,
   Upload,
   X,
@@ -26,6 +29,7 @@ import {
 } from '../../types/granite';
 import { formatCurrency, getStoneTextureDataUrl } from '../../utils/stoneTexture';
 import {
+  CUSTOM_SURFACE_PRESETS,
   ForegroundObjectRule,
   getSurfaceMask,
   QuadPoints,
@@ -33,14 +37,18 @@ import {
   SurfaceMaskRegion,
 } from '../../utils/roomScenes';
 import { StoneImage } from '../common/StoneImage';
+import {
+  ThreeRoomVisualizer,
+  ThreeRoomVisualizerHandle,
+} from './ThreeRoomVisualizer';
 
 const ENVIRONMENTS: PreviewEnvironment[] = [
-  'Living Room',
+  'Staircase',
   'Hall',
-  'Bedroom',
+  'Living Room',
   'Kitchen',
   'Bathroom',
-  'Staircase',
+  'Bedroom',
   'Office',
   'Commercial Shop',
   'Showroom',
@@ -131,6 +139,56 @@ function drawTexturedTriangle(
   ctx.restore();
 }
 
+function clampVal(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function createHomographyEvaluator(quad: QuadPoints, width: number, height: number) {
+  const x0 = quad[0][0] * width;
+  const y0 = quad[0][1] * height;
+  const x1 = quad[1][0] * width;
+  const y1 = quad[1][1] * height;
+  const x2 = quad[2][0] * width;
+  const y2 = quad[2][1] * height;
+  const x3 = quad[3][0] * width;
+  const y3 = quad[3][1] * height;
+
+  const dx1 = x1 - x2;
+  const dx2 = x3 - x2;
+  const sx = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2;
+  const dy2 = y3 - y2;
+  const sy = y0 - y1 + y2 - y3;
+  const denom = dx1 * dy2 - dx2 * dy1;
+
+  if (Math.abs(denom) < 1e-4) {
+    return (u: number, v: number): [number, number] => {
+      const topX = x0 + (x1 - x0) * u;
+      const topY = y0 + (y1 - y0) * u;
+      const botX = x3 + (x2 - x3) * u;
+      const botY = y3 + (y2 - y3) * u;
+      return [topX + (botX - topX) * v, topY + (botY - topY) * v];
+    };
+  }
+
+  const g = (sx * dy2 - dx2 * sy) / denom;
+  const h = (dx1 * sy - sx * dy1) / denom;
+  const a = x1 - x0 + g * x1;
+  const b = x3 - x0 + h * x3;
+  const c = x0;
+  const d = y1 - y0 + g * y1;
+  const e = y3 - y0 + h * y3;
+  const f = y0;
+
+  return (u: number, v: number): [number, number] => {
+    const w = g * u + h * v + 1;
+    if (Math.abs(w) < 1e-5) {
+      return [x0, y0];
+    }
+    return [(a * u + b * v + c) / w, (d * u + e * v + f) / w];
+  };
+}
+
 export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   compact = false,
   onAddToCartSuccess,
@@ -155,8 +213,8 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   const [beforeAfterMode, setBeforeAfterMode] = useState(false);
   const [splitPercent, setSplitPercent] = useState(65);
 
-  const [environment, setEnvironment] = useState<PreviewEnvironment>('Hall');
-  const [surface, setSurface] = useState<PreviewSurface>('Floor');
+  const [environment, setEnvironment] = useState<PreviewEnvironment>('Staircase');
+  const [surface, setSurface] = useState<PreviewSurface>('Staircase');
   const [slabFormat, setSlabFormat] = useState<SlabFormat>('large');
   const [lighting, setLighting] = useState<'Daylight' | 'Warm Evening' | 'Gallery Spot'>('Daylight');
   const [viewAngle, setViewAngle] = useState<'Wide' | 'Eye Level' | 'Elevated'>('Wide');
@@ -166,22 +224,24 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
 
   const [customPhotoUrl, setCustomPhotoUrl] = useState<string | null>(null);
-  const [customQuad, setCustomQuad] = useState<QuadPoints>([
-    [0.1, 0.6],
-    [0.9, 0.6],
-    [0.98, 0.98],
-    [0.02, 0.98],
-  ]);
+  const [customPreset, setCustomPreset] = useState<'floor' | 'wall' | 'countertop'>('floor');
+  const [customQuad, setCustomQuad] = useState<QuadPoints>(CUSTOM_SURFACE_PRESETS.floor);
+  const [showCustomPins, setShowCustomPins] = useState(true);
+  const [autoBlendCustom, setAutoBlendCustom] = useState(true);
   const [draggingPinIdx, setDraggingPinIdx] = useState<number | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
-  const [customSqFt, setCustomSqFt] = useState<number>(320);
+  const [customSqFt, setCustomSqFt] = useState<number>(160);
 
+  const threeRef = useRef<ThreeRoomVisualizerHandle | null>(null);
+  const fullscreenThreeRef = useRef<ThreeRoomVisualizerHandle | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fullscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stoneLayerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const maskLayerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const illumCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const roomBufferCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const softRoomCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const [renderTick, setRenderTick] = useState(0);
 
   useEffect(() => {
@@ -239,7 +299,10 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     });
   }, [currentScene.imageUrl, customPhotoUrl, selectedProduct, comparedProduct]);
 
-  const renderSceneToCanvas = (targetCanvas: HTMLCanvasElement) => {
+  const renderSceneToCanvas = (
+    targetCanvas: HTMLCanvasElement,
+    options?: { hideCustomGuides?: boolean }
+  ) => {
     if (!selectedProduct) return;
     const targetCtx = targetCanvas.getContext('2d');
     if (!targetCtx) return;
@@ -247,7 +310,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     const W = targetCanvas.width;
     const H = targetCanvas.height;
 
-    // Composite at 1:1 identity coordinates first so getImageData/putImageData foreground rules align 100% under any zoom/viewAngle
+    // Composite at 1:1 identity coordinates first so ImageData sampling & foreground restoration align 100%
     let comp = compositeCanvasRef.current;
     if (!comp) {
       comp = document.createElement('canvas');
@@ -288,28 +351,24 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       return buf;
     };
 
-    const getSmoothIllumMap = (): HTMLCanvasElement | null => {
+    const getSoftRoomBuffer = (): HTMLCanvasElement | null => {
       if (!roomImg || !roomImg.complete || roomImg.naturalWidth === 0) return null;
-      const cacheKey = `${roomUrl}_${W}x${H}`;
-      const existing = illumCacheRef.current.get(cacheKey);
-      if (existing) return existing;
-
-      const lCanvas = document.createElement('canvas');
-      lCanvas.width = W;
-      lCanvas.height = H;
-      const lCtx = lCanvas.getContext('2d');
-      if (!lCtx) return null;
-
-      lCtx.fillStyle = '#FFFFFF';
-      lCtx.fillRect(0, 0, W, H);
-      lCtx.filter = 'grayscale(100%) blur(22px) brightness(1.16) contrast(1.10)';
-      lCtx.drawImage(roomImg, 0, 0, W, H);
-      lCtx.filter = 'none';
-      illumCacheRef.current.set(cacheKey, lCanvas);
-      return lCanvas;
+      const key = `${roomUrl}_${W}x${H}_soft`;
+      const cached = softRoomCacheRef.current.get(key);
+      if (cached) return cached;
+      const buf = document.createElement('canvas');
+      buf.width = W;
+      buf.height = H;
+      const bCtx = buf.getContext('2d');
+      if (!bCtx) return null;
+      bCtx.filter = 'blur(2.5px)';
+      bCtx.drawImage(roomImg, 0, 0, W, H);
+      bCtx.filter = 'none';
+      softRoomCacheRef.current.set(key, buf);
+      return buf;
     };
 
-    // Build seamless cropped slab grid buffer (removes outer 8% studio border)
+    // Build natural tiled granite buffer with varied sub-crops & subtle 180-deg rotation (no kaleidoscope mirror diamonds)
     const buildTiledStoneCanvas = (
       prod: GraniteProduct,
       repeatsU: number,
@@ -330,6 +389,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       const rows = Math.max(1, Math.round(repeatsV * slabScale * formatFactor));
       const cellW = bufSize / cols;
       const cellH = bufSize / rows;
+      const isSingleJumbo = slabFormat === 'jumbo' && cols === 1 && rows === 1;
 
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -338,15 +398,23 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           if (stoneImg && stoneImg.complete && stoneImg.naturalWidth > 0) {
             const sw = stoneImg.naturalWidth;
             const sh = stoneImg.naturalHeight;
-            const cropX = sw * 0.08;
-            const cropY = sh * 0.08;
-            const cropW = sw * 0.84;
-            const cropH = sh * 0.84;
+            // Deterministic varied crop window inside the inner 86% of the slab so tiles look naturally cut
+            const seed = (r * 7 + c * 13) % 6;
+            const cropScale = isSingleJumbo ? 0.86 : 0.72;
+            const maxJitterX = 0.86 - cropScale;
+            const maxJitterY = 0.86 - cropScale;
+            const jx = isSingleJumbo ? 0 : ((seed % 3) / 2) * maxJitterX;
+            const jy = isSingleJumbo ? 0 : (Math.floor(seed / 3) / 1) * maxJitterY;
+            const cropX = sw * (0.07 + jx);
+            const cropY = sh * (0.07 + jy);
+            const cropW = sw * cropScale;
+            const cropH = sh * cropScale;
 
             bCtx.save();
             bCtx.translate(x + cellW / 2, y + cellH / 2);
-            if (c % 2 === 1) bCtx.scale(-1, 1);
-            if (r % 2 === 1) bCtx.scale(1, -1);
+            if (!isSingleJumbo && (r + c * 2) % 3 === 1) {
+              bCtx.rotate(Math.PI);
+            }
             bCtx.drawImage(
               stoneImg,
               cropX,
@@ -359,18 +427,39 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
               cellH + 1
             );
             bCtx.restore();
+
+            // Subtle natural batch shade variation between adjacent cut tiles
+            if (!isSingleJumbo) {
+              const shadeDelta = ((r * 3 + c * 5) % 4) - 1.5;
+              if (shadeDelta > 0) {
+                bCtx.fillStyle = `rgba(255,255,255,${(shadeDelta * 0.015).toFixed(3)})`;
+                bCtx.fillRect(x, y, cellW, cellH);
+              } else {
+                bCtx.fillStyle = `rgba(0,0,0,${(Math.abs(shadeDelta) * 0.018).toFixed(3)})`;
+                bCtx.fillRect(x, y, cellW, cellH);
+              }
+            }
           } else {
             bCtx.fillStyle = prod.procedural.baseColor;
             bCtx.fillRect(x, y, cellW, cellH);
           }
 
-          if (groutVisible && !(slabFormat === 'jumbo' && cols === 1 && rows === 1)) {
+          if (groutVisible && !isSingleJumbo) {
             bCtx.strokeStyle =
               prod.colorFamily === 'Black'
-                ? 'rgba(255,255,255,0.10)'
-                : 'rgba(22,22,20,0.15)';
+                ? 'rgba(255,255,255,0.11)'
+                : 'rgba(18,18,16,0.18)';
             bCtx.lineWidth = 0.9;
             bCtx.strokeRect(x, y, cellW, cellH);
+
+            // Micro bevel highlight along top/left tile edges
+            bCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+            bCtx.lineWidth = 0.6;
+            bCtx.beginPath();
+            bCtx.moveTo(x + 1, y + cellH - 1);
+            bCtx.lineTo(x + 1, y + 1);
+            bCtx.lineTo(x + cellW - 1, y + 1);
+            bCtx.stroke();
           }
         }
       }
@@ -381,36 +470,47 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       prod: GraniteProduct,
       polygons: [number, number][][],
       quad: QuadPoints,
-      orientation: 'horizontal' | 'vertical',
       repeats: [number, number],
-      shadeTint = 0
+      clipLeftX: number,
+      clipRightX: number,
+      shadeTint = 0,
+      surfaceColorFilter?: 'warm-wood'
     ) => {
-      const [tl, tr, br, bl] = quad;
       const stoneBuf = buildTiledStoneCanvas(prod, repeats[0], repeats[1]);
 
-      ctx.save();
-      ctx.beginPath();
-      polygons.forEach((poly) => {
-        poly.forEach(([nx, ny], idx) => {
-          if (idx === 0) ctx.moveTo(nx * W, ny * H);
-          else ctx.lineTo(nx * W, ny * H);
-        });
-        ctx.closePath();
-      });
-      ctx.clip();
+      let sCanvas = stoneLayerCanvasRef.current;
+      if (!sCanvas) {
+        sCanvas = document.createElement('canvas');
+        stoneLayerCanvasRef.current = sCanvas;
+      }
+      if (sCanvas.width !== W || sCanvas.height !== H) {
+        sCanvas.width = W;
+        sCanvas.height = H;
+      }
+      const sCtx = sCanvas.getContext('2d');
+      if (!sCtx) return;
 
-      const gridU = 14;
-      const gridV = 14;
+      let mCanvas = maskLayerCanvasRef.current;
+      if (!mCanvas) {
+        mCanvas = document.createElement('canvas');
+        maskLayerCanvasRef.current = mCanvas;
+      }
+      if (mCanvas.width !== W || mCanvas.height !== H) {
+        mCanvas.width = W;
+        mCanvas.height = H;
+      }
+      const mCtx = mCanvas.getContext('2d');
+      if (!mCtx) return;
+
+      // 1. Render homography-warped stone onto offscreen stone canvas
+      sCtx.clearRect(0, 0, W, H);
+      sCtx.imageSmoothingEnabled = true;
+      sCtx.imageSmoothingQuality = 'high';
+
+      const gridU = 20;
+      const gridV = 20;
       const bufSize = stoneBuf.width;
-
-      const evalQuad = (u: number, v: number): [number, number] => {
-        const perspV = orientation === 'horizontal' ? Math.pow(v, 1.55) : v;
-        const topX = tl[0] + (tr[0] - tl[0]) * u;
-        const topY = tl[1] + (tr[1] - tl[1]) * u;
-        const botX = bl[0] + (br[0] - bl[0]) * u;
-        const botY = bl[1] + (br[1] - bl[1]) * u;
-        return [(topX + (botX - topX) * perspV) * W, (topY + (botY - topY) * perspV) * H];
-      };
+      const evalHomography = createHomographyEvaluator(quad, W, H);
 
       for (let iv = 0; iv < gridV; iv++) {
         const v0 = iv / gridV;
@@ -419,55 +519,241 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           const u0 = iu / gridU;
           const u1 = (iu + 1) / gridU;
 
-          const [x00, y00] = evalQuad(u0, v0);
-          const [x10, y10] = evalQuad(u1, v0);
-          const [x11, y11] = evalQuad(u1, v1);
-          const [x01, y01] = evalQuad(u0, v1);
+          const [x00, y00] = evalHomography(u0, v0);
+          const [x10, y10] = evalHomography(u1, v0);
+          const [x11, y11] = evalHomography(u1, v1);
+          const [x01, y01] = evalHomography(u0, v1);
 
           const sx0 = u0 * bufSize;
           const sx1 = u1 * bufSize;
           const sy0 = v0 * bufSize;
           const sy1 = v1 * bufSize;
 
-          drawTexturedTriangle(ctx, stoneBuf, sx0, sy0, sx1, sy0, sx1, sy1, x00, y00, x10, y10, x11, y11);
-          drawTexturedTriangle(ctx, stoneBuf, sx0, sy0, sx1, sy1, sx0, sy1, x00, y00, x11, y11, x01, y01);
+          drawTexturedTriangle(sCtx, stoneBuf, sx0, sy0, sx1, sy0, sx1, sy1, x00, y00, x10, y10, x11, y11);
+          drawTexturedTriangle(sCtx, stoneBuf, sx0, sy0, sx1, sy1, sx0, sy1, x00, y00, x11, y11, x01, y01);
         }
       }
 
-      const illumMap = getSmoothIllumMap();
-      if (illumMap) {
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.globalAlpha = prod.colorFamily === 'Black' ? 0.25 : 0.36;
-        ctx.drawImage(illumMap, 0, 0, W, H);
-      }
-
       if (shadeTint > 0) {
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = `rgba(14,13,12,${shadeTint})`;
-        ctx.fillRect(0, 0, W, H);
+        sCtx.fillStyle = `rgba(14,13,12,${shadeTint})`;
+        sCtx.fillRect(0, 0, W, H);
       }
 
-      if (prod.finish === 'Polished') {
-        ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = 1;
-        const sheen = ctx.createLinearGradient(0, H * 0.45, W, H);
-        sheen.addColorStop(0, 'rgba(255,255,255,0.10)');
-        sheen.addColorStop(0.5, 'rgba(255,255,255,0.01)');
-        sheen.addColorStop(0.65, 'rgba(255,255,255,0.12)');
-        sheen.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = sheen;
-        ctx.fillRect(0, 0, W, H);
+      // 2. Render softly feathered polygon mask onto offscreen mask canvas
+      mCtx.clearRect(0, 0, W, H);
+      mCtx.save();
+      mCtx.filter = 'blur(0.75px)';
+      mCtx.fillStyle = '#FFFFFF';
+      mCtx.beginPath();
+      polygons.forEach((poly) => {
+        poly.forEach(([nx, ny], idx) => {
+          if (idx === 0) mCtx.moveTo(nx * W, ny * H);
+          else mCtx.lineTo(nx * W, ny * H);
+        });
+        mCtx.closePath();
+      });
+      mCtx.fill();
+      mCtx.restore();
+
+      // 3. Compute exact bounding box clamped to active split clip region
+      let minX = W;
+      let maxX = 0;
+      let minY = H;
+      let maxY = 0;
+      polygons.forEach((poly) => {
+        poly.forEach(([nx, ny]) => {
+          const px = nx * W;
+          const py = ny * H;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+        });
+      });
+
+      const clampedMinX = Math.max(0, Math.floor(clipLeftX), Math.floor(minX) - 2);
+      const clampedMaxX = Math.min(W, Math.ceil(clipRightX), Math.ceil(maxX) + 2);
+      const clampedMinY = Math.max(0, Math.floor(minY) - 2);
+      const clampedMaxY = Math.min(H, Math.ceil(maxY) + 2);
+      const bw = clampedMaxX - clampedMinX;
+      const bh = clampedMaxY - clampedMinY;
+      if (bw <= 0 || bh <= 0) return;
+
+      const roomBuf = getRoomBuffer();
+      const softRoomBuf = getSoftRoomBuffer();
+
+      // Fallback if room photo isn't decoded yet
+      if (!roomBuf || !softRoomBuf) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipLeftX, 0, clipRightX - clipLeftX, H);
+        ctx.clip();
+        ctx.beginPath();
+        polygons.forEach((poly) => {
+          poly.forEach(([nx, ny], idx) => {
+            if (idx === 0) ctx.moveTo(nx * W, ny * H);
+            else ctx.lineTo(nx * W, ny * H);
+          });
+          ctx.closePath();
+        });
+        ctx.clip();
+        ctx.drawImage(sCanvas, 0, 0);
+        ctx.restore();
+        return;
       }
 
-      ctx.restore();
+      const rCtx = roomBuf.getContext('2d');
+      const srCtx = softRoomBuf.getContext('2d');
+      if (!rCtx || !srCtx) return;
+
+      const origData = rCtx.getImageData(clampedMinX, clampedMinY, bw, bh);
+      const softData = srCtx.getImageData(clampedMinX, clampedMinY, bw, bh);
+      const stoneData = sCtx.getImageData(clampedMinX, clampedMinY, bw, bh);
+      const maskData = mCtx.getImageData(clampedMinX, clampedMinY, bw, bh);
+      const outData = ctx.getImageData(clampedMinX, clampedMinY, bw, bh);
+
+      const oPx = origData.data;
+      const srPx = softData.data;
+      const stPx = stoneData.data;
+      const mPx = maskData.data;
+      const outPx = outData.data;
+
+      // Sample surface luminance & median reference color (for Custom Photo smart object preservation)
+      let lumSum = 0;
+      let lumCount = 0;
+      const customSamples: { r: number; g: number; b: number; lum: number }[] = [];
+      const sampleStep = Math.max(3, Math.floor(Math.min(bw, bh) / 28));
+
+      for (let py = 0; py < bh; py += 2) {
+        for (let px = 0; px < bw; px += 2) {
+          const idx = (py * bw + px) * 4;
+          if (mPx[idx + 3] < 160) continue;
+          const r = oPx[idx];
+          const g = oPx[idx + 1];
+          const b = oPx[idx + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+          if (surfaceColorFilter === 'warm-wood') {
+            const warmThresh = lum < 95 ? 5 : 11;
+            if (r - b <= warmThresh || lum >= 230) continue;
+          }
+
+          lumSum += lum;
+          lumCount++;
+
+          if (
+            environment === 'Custom Space' &&
+            autoBlendCustom &&
+            py % sampleStep === 0 &&
+            px % sampleStep === 0 &&
+            mPx[idx + 3] > 220
+          ) {
+            customSamples.push({ r, g, b, lum });
+          }
+        }
+      }
+
+      const meanLum = lumCount > 20 ? lumSum / lumCount : 145;
+      let refR = 160;
+      let refG = 155;
+      let refB = 148;
+      let refLum = meanLum;
+
+      if (customSamples.length >= 5) {
+        customSamples.sort((a, b) => a.lum - b.lum);
+        const mid = customSamples[Math.floor(customSamples.length / 2)];
+        refR = mid.r;
+        refG = mid.g;
+        refB = mid.b;
+        refLum = mid.lum;
+      }
+
+      const isBlackStone = prod.colorFamily === 'Black';
+      const minRatio = isBlackStone ? 0.62 : 0.46;
+      const maxRatio = isBlackStone ? 1.24 : 1.32;
+      const lumGamma = isBlackStone ? 0.78 : 0.88;
+      const reflStrength =
+        prod.finish === 'Polished' ? 0.42 : prod.finish === 'Honed' ? 0.14 : 0.06;
+
+      // 4. Pixel-level photometric lighting, shadow transfer & specular reflection blend
+      for (let i = 0; i < outPx.length; i += 4) {
+        const maskAlpha = mPx[i + 3] / 255;
+        if (maskAlpha < 0.01) continue;
+        const stAlpha = stPx[i + 3] / 255;
+        if (stAlpha < 0.01) continue;
+
+        const origR = oPx[i];
+        const origG = oPx[i + 1];
+        const origB = oPx[i + 2];
+        const origLum = 0.299 * origR + 0.587 * origG + 0.114 * origB;
+
+        let blendWeight = maskAlpha * stAlpha;
+
+        if (surfaceColorFilter === 'warm-wood') {
+          const warmth = origR - origB;
+          const maxC = Math.max(origR, origG, origB);
+          const minC = Math.min(origR, origG, origB);
+          const sat = maxC - minC;
+          const warmThresh = origLum < 95 ? 5 : 11;
+          const woodW =
+            clampVal((warmth - warmThresh) / 11, 0, 1) *
+            clampVal((232 - origLum) / 18, 0, 1) *
+            clampVal((sat - 8) / 12, 0, 1);
+          blendWeight *= woodW;
+        } else if (environment === 'Custom Space' && autoBlendCustom && customSamples.length >= 5) {
+          const lumDrop = Math.max(0, refLum - 58 - origLum);
+          const protectDark = clampVal(lumDrop / 28, 0, 0.92);
+          const colorDist =
+            Math.abs(origR - refR) + Math.abs(origG - refG) + Math.abs(origB - refB);
+          const protectChroma =
+            colorDist > 92 && Math.abs(origLum - refLum) > 28
+              ? clampVal((colorDist - 92) / 56, 0, 0.86)
+              : 0;
+          blendWeight *= 1 - Math.max(protectDark, protectChroma);
+        }
+
+        if (blendWeight < 0.01) continue;
+
+        const softLum = 0.299 * srPx[i] + 0.587 * srPx[i + 1] + 0.114 * srPx[i + 2];
+        const envLum = softLum * 0.65 + origLum * 0.35;
+        const ratio = clampVal(envLum / Math.max(meanLum, 50), minRatio, maxRatio);
+        const lightFactor = Math.pow(ratio, lumGamma);
+
+        let litR = stPx[i] * lightFactor;
+        let litG = stPx[i + 1] * lightFactor;
+        let litB = stPx[i + 2] * lightFactor;
+
+        // Transfer real outdoor/window specular highlights scaled by finish gloss
+        if (origLum > 186) {
+          const reflAmt = clampVal((origLum - 186) / 69, 0, 1) * reflStrength;
+          litR += (255 - litR) * (origR / 255) * reflAmt;
+          litG += (255 - litG) * (origG / 255) * reflAmt;
+          litB += (255 - litB) * (origB / 255) * reflAmt;
+        }
+
+        const clampedR = litR > 255 ? 255 : litR < 0 ? 0 : litR;
+        const clampedG = litG > 255 ? 255 : litG < 0 ? 0 : litG;
+        const clampedB = litB > 255 ? 255 : litB < 0 ? 0 : litB;
+
+        const inv = 1 - blendWeight;
+        outPx[i] = Math.round(outPx[i] * inv + clampedR * blendWeight);
+        outPx[i + 1] = Math.round(outPx[i + 1] * inv + clampedG * blendWeight);
+        outPx[i + 2] = Math.round(outPx[i + 2] * inv + clampedB * blendWeight);
+      }
+
+      ctx.putImageData(outData, clampedMinX, clampedMinY);
     };
 
-    const restoreForegroundRule = (rule: ForegroundObjectRule, roomBuf: HTMLCanvasElement) => {
+    const restoreForegroundRule = (
+      rule: ForegroundObjectRule,
+      roomBuf: HTMLCanvasElement,
+      clipLeftX: number,
+      clipRightX: number
+    ) => {
       const xs = rule.polygon.map((p) => p[0] * W);
       const ys = rule.polygon.map((p) => p[1] * H);
-      const minX = Math.max(0, Math.floor(Math.min(...xs)));
-      const maxX = Math.min(W, Math.ceil(Math.max(...xs)));
+      const minX = Math.max(0, Math.floor(clipLeftX), Math.floor(Math.min(...xs)));
+      const maxX = Math.min(W, Math.ceil(clipRightX), Math.ceil(Math.max(...xs)));
       const minY = Math.max(0, Math.floor(Math.min(...ys)));
       const maxY = Math.min(H, Math.ceil(Math.max(...ys)));
       const bw = maxX - minX;
@@ -552,26 +838,37 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       clipLeftX: number,
       clipRightX: number
     ) => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(clipLeftX, 0, clipRightX - clipLeftX, H);
-      ctx.clip();
-
-      paintQuadFace(prod, mask.polygons, mask.perspectiveQuad, mask.orientation, mask.defaultRepeats);
+      paintQuadFace(
+        prod,
+        mask.polygons,
+        mask.perspectiveQuad,
+        mask.defaultRepeats,
+        clipLeftX,
+        clipRightX,
+        0,
+        mask.surfaceColorFilter
+      );
 
       if (mask.secondaryFace) {
         paintQuadFace(
           prod,
           [mask.secondaryFace.polygon],
           mask.secondaryFace.perspectiveQuad,
-          'vertical',
           mask.secondaryFace.repeats || [2, 2],
-          mask.secondaryFace.cornerShadow ? 0.06 : 0.04
+          clipLeftX,
+          clipRightX,
+          mask.secondaryFace.cornerShadow ? 0.08 : 0.05
         );
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipLeftX, 0, clipRightX - clipLeftX, H);
+        ctx.clip();
+
         if (mask.secondaryFace.bevelEdge) {
           const [[x1, y1], [x2, y2]] = mask.secondaryFace.bevelEdge;
-          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.moveTo(x1 * W, y1 * H);
           ctx.lineTo(x2 * W, y2 * H);
@@ -587,32 +884,8 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           ctx.fillStyle = cg;
           ctx.fillRect(cx - 10, y1 * H, 20, (y2 - y1) * H);
         }
-      }
-
-      if (environment === 'Staircase' && surface === 'Staircase') {
-        ctx.save();
-        ctx.beginPath();
-        mask.polygons.forEach((poly) => {
-          poly.forEach(([nx, ny], idx) => {
-            if (idx === 0) ctx.moveTo(nx * W, ny * H);
-            else ctx.lineTo(nx * W, ny * H);
-          });
-          ctx.closePath();
-        });
-        ctx.clip();
-        ctx.globalCompositeOperation = 'multiply';
-        for (let step = 0; step < 12; step++) {
-          const sy = H * (0.28 + step * 0.052);
-          const grad = ctx.createLinearGradient(0, sy, 0, sy + 14);
-          grad.addColorStop(0, 'rgba(0,0,0,0.22)');
-          grad.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, sy, W, 14);
-        }
         ctx.restore();
       }
-
-      ctx.restore();
 
       const roomBuf = getRoomBuffer();
       if (mask.foregroundRules && roomBuf) {
@@ -620,7 +893,9 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
         ctx.beginPath();
         ctx.rect(clipLeftX, 0, clipRightX - clipLeftX, H);
         ctx.clip();
-        mask.foregroundRules.forEach((rule) => restoreForegroundRule(rule, roomBuf));
+        mask.foregroundRules.forEach((rule) =>
+          restoreForegroundRule(rule, roomBuf, clipLeftX, clipRightX)
+        );
         ctx.restore();
       }
     };
@@ -659,32 +934,6 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       ctx.fillRect(0, 0, W, H);
     }
 
-    if (environment === 'Custom Space') {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      customQuad.forEach(([nx, ny], idx) => {
-        if (idx === 0) ctx.moveTo(nx * W, ny * H);
-        else ctx.lineTo(nx * W, ny * H);
-      });
-      ctx.closePath();
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      customQuad.forEach(([nx, ny]) => {
-        ctx.fillStyle = '#8C6239';
-        ctx.beginPath();
-        ctx.arc(nx * W, ny * H, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      });
-      ctx.restore();
-    }
-
     // Blit finished 1:1 scene to visible canvas with zoom & camera perspective shift
     targetCtx.clearRect(0, 0, W, H);
     targetCtx.imageSmoothingEnabled = true;
@@ -695,6 +944,34 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     targetCtx.scale(zoom, zoom);
     targetCtx.translate(-W / 2, -H / 2);
     targetCtx.drawImage(comp, 0, 0, W, H);
+
+    // Draw interactive corner handles strictly on live preview canvas (never baked into PNG exports/saved designs)
+    if (environment === 'Custom Space' && showCustomPins && !options?.hideCustomGuides) {
+      targetCtx.save();
+      targetCtx.strokeStyle = 'rgba(255,255,255,0.85)';
+      targetCtx.lineWidth = 1.6 / zoom;
+      targetCtx.setLineDash([6 / zoom, 4 / zoom]);
+      targetCtx.beginPath();
+      customQuad.forEach(([nx, ny], idx) => {
+        if (idx === 0) targetCtx.moveTo(nx * W, ny * H);
+        else targetCtx.lineTo(nx * W, ny * H);
+      });
+      targetCtx.closePath();
+      targetCtx.stroke();
+      targetCtx.setLineDash([]);
+
+      customQuad.forEach(([nx, ny]) => {
+        targetCtx.fillStyle = '#8C6239';
+        targetCtx.beginPath();
+        targetCtx.arc(nx * W, ny * H, 7.5 / zoom, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.strokeStyle = '#FFFFFF';
+        targetCtx.lineWidth = 2 / zoom;
+        targetCtx.stroke();
+      });
+      targetCtx.restore();
+    }
+
     targetCtx.restore();
 
     if (compareMode || beforeAfterMode) {
@@ -727,32 +1004,36 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   };
 
   useEffect(() => {
+    if (environment !== 'Custom Space') return;
     if (canvasRef.current) renderSceneToCanvas(canvasRef.current);
     if (fullscreenOpen && fullscreenCanvasRef.current) {
       renderSceneToCanvas(fullscreenCanvasRef.current);
     }
   });
 
-  const toSceneNormalizedCoords = (clientX: number, clientY: number): [number, number] | null => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
+  const toSceneNormalizedCoords = (
+    clientX: number,
+    clientY: number,
+    canvasEl: HTMLCanvasElement | null
+  ): [number, number] | null => {
+    if (!canvasEl) return null;
+    const rect = canvasEl.getBoundingClientRect();
     const rx = (clientX - rect.left) / rect.width;
     const ry = (clientY - rect.top) / rect.height;
     const angleShiftNorm =
-      (viewAngle === 'Elevated' ? -18 : viewAngle === 'Eye Level' ? 12 : 0) / canvas.height;
+      (viewAngle === 'Elevated' ? -18 : viewAngle === 'Eye Level' ? 12 : 0) / canvasEl.height;
     const nx = (rx - 0.5) / zoom + 0.5;
     const ny = (ry - 0.5 - angleShiftNorm) / zoom + 0.5;
     return [nx, ny];
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (environment !== 'Custom Space') return;
-    const coords = toSceneNormalizedCoords(e.clientX, e.clientY);
+    if (environment !== 'Custom Space' || !showCustomPins) return;
+    const coords = toSceneNormalizedCoords(e.clientX, e.clientY, e.currentTarget);
     if (!coords) return;
     const [nx, ny] = coords;
     let closestIdx: number | null = null;
-    let minDist = 0.06 / zoom;
+    let minDist = 0.075 / zoom;
     customQuad.forEach(([px, py], i) => {
       const d = Math.hypot(px - nx, py - ny);
       if (d < minDist) {
@@ -761,16 +1042,17 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       }
     });
     if (closestIdx !== null) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
       setDraggingPinIdx(closestIdx);
     }
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (draggingPinIdx === null) return;
-    const coords = toSceneNormalizedCoords(e.clientX, e.clientY);
+    const coords = toSceneNormalizedCoords(e.clientX, e.clientY, e.currentTarget);
     if (!coords) return;
     const nx = Math.max(0.01, Math.min(0.99, coords[0]));
-    const ny = Math.max(0.05, Math.min(0.99, coords[1]));
+    const ny = Math.max(0.04, Math.min(0.99, coords[1]));
     setCustomQuad((prev) => prev.map((pt, i) => (i === draggingPinIdx ? [nx, ny] : pt)) as QuadPoints);
   };
 
@@ -778,22 +1060,71 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     setDraggingPinIdx(null);
   };
 
+  const handleApplyCustomPreset = (preset: 'floor' | 'wall' | 'countertop') => {
+    setCustomPreset(preset);
+    setCustomQuad(CUSTOM_SURFACE_PRESETS[preset]);
+    const mappedSurface: PreviewSurface =
+      preset === 'wall'
+        ? 'Selected Wall Areas'
+        : preset === 'countertop'
+        ? 'Kitchen Countertop'
+        : 'Floor';
+    setSurface(mappedSurface);
+    setCustomSqFt(RECOMMENDED_SQFT[mappedSurface]);
+    setShowCustomPins(true);
+  };
+
   const handleSelectEnvironment = (env: PreviewEnvironment) => {
     setEnvironment(env);
     const defaultSurf = ROOM_SCENES[env].defaultSurface;
     setSurface(defaultSurf);
     setCustomSqFt(RECOMMENDED_SQFT[defaultSurf]);
+    if (env === 'Custom Space') {
+      setShowCustomPins(true);
+    }
   };
 
   const handleSelectSurface = (surf: PreviewSurface) => {
     setSurface(surf);
     setCustomSqFt(RECOMMENDED_SQFT[surf]);
+    if (environment === 'Custom Space') {
+      if (surf === 'Selected Wall Areas' || surf === 'Kitchen Wall' || surf === 'Bathroom Wall') {
+        setCustomPreset('wall');
+        setCustomQuad(CUSTOM_SURFACE_PRESETS.wall);
+      } else if (surf === 'Kitchen Countertop') {
+        setCustomPreset('countertop');
+        setCustomQuad(CUSTOM_SURFACE_PRESETS.countertop);
+      } else if (surf === 'Floor' || surf === 'Bathroom Floor') {
+        setCustomPreset('floor');
+        setCustomQuad(CUSTOM_SURFACE_PRESETS.floor);
+      }
+    }
+  };
+
+  const renderCleanExportDataUrl = (w: number, h: number, mime: 'image/png' | 'image/jpeg', quality?: number) => {
+    const exp = document.createElement('canvas');
+    exp.width = w;
+    exp.height = h;
+    renderSceneToCanvas(exp, { hideCustomGuides: true });
+    return exp.toDataURL(mime, quality);
+  };
+
+  const captureActivePreviewUrl = (mime: 'image/png' | 'image/jpeg', quality?: number) => {
+    if (environment === 'Custom Space') {
+      return renderCleanExportDataUrl(
+        mime === 'image/png' ? 1440 : 960,
+        mime === 'image/png' ? 810 : 540,
+        mime,
+        quality
+      );
+    }
+    const active3d = fullscreenOpen ? fullscreenThreeRef.current : threeRef.current;
+    return active3d?.captureDataUrl(mime, quality) || null;
   };
 
   const handleCapturePng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const url = canvas.toDataURL('image/png');
+    const url = captureActivePreviewUrl('image/png');
+    if (!url) return;
     const a = document.createElement('a');
     a.href = url;
     a.download = `granite-zone-${environment.toLowerCase().replace(/\s+/g, '-')}-${selectedProduct?.sku || 'granite'}.png`;
@@ -803,7 +1134,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
 
   const handleSaveDesign = () => {
     if (!selectedProduct) return;
-    const thumbnail = canvasRef.current?.toDataURL('image/jpeg', 0.72);
+    const thumbnail = captureActivePreviewUrl('image/jpeg', 0.78) || undefined;
     savePreviewDesign({
       title: `${environment} · ${surface}`,
       environment,
@@ -837,8 +1168,12 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       if (typeof reader.result === 'string') {
         setCustomPhotoUrl(reader.result);
         setEnvironment('Custom Space');
-        setSurface('Customizable Surfaces');
-        showFeedback('Your home photo is loaded. Drag the 4 bronze pins to align your surface!');
+        setCustomPreset('floor');
+        setCustomQuad(CUSTOM_SURFACE_PRESETS.floor);
+        setSurface('Floor');
+        setShowCustomPins(true);
+        setAutoBlendCustom(true);
+        showFeedback('Room photo loaded. Pick Floor / Wall / Countertop or adjust the 4 pins.');
       }
     };
     reader.readAsDataURL(file);
@@ -868,55 +1203,121 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           </div>
         )}
 
-        {/* Mobile Touch Canvas Viewport with Floating Action Pills */}
-        <div className="relative bg-[var(--sc-hero)] rounded-2xl overflow-hidden border border-[var(--sc-border)] shadow-xs">
-          <canvas
-            ref={canvasRef}
-            width={1200}
-            height={675}
-            onPointerDown={handleCanvasPointerDown}
-            onPointerMove={handleCanvasPointerMove}
-            onPointerUp={handleCanvasPointerUp}
-            onPointerLeave={handleCanvasPointerUp}
-            className={`w-full h-auto block aspect-[16/9] ${
-              environment === 'Custom Space' ? 'cursor-crosshair' : ''
-            }`}
-          />
+        {/* Mobile Touch 3D / Photo Viewport */}
+        <div className="relative bg-[var(--sc-hero)] rounded-2xl overflow-hidden border border-[var(--sc-border)] shadow-xs aspect-[16/9]">
+          {environment === 'Custom Space' ? (
+            <canvas
+              ref={canvasRef}
+              width={1200}
+              height={675}
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerUp}
+              onPointerLeave={handleCanvasPointerUp}
+              className={`w-full h-full block ${
+                showCustomPins ? 'cursor-crosshair touch-none' : ''
+              }`}
+            />
+          ) : (
+            !fullscreenOpen && (
+              <ThreeRoomVisualizer
+                ref={threeRef}
+                environment={environment}
+                surface={surface}
+                product={selectedProduct}
+                compareMode={compareMode}
+                comparedProduct={comparedProduct}
+                beforeAfterMode={beforeAfterMode}
+                splitPercent={splitPercent}
+                slabFormat={slabFormat}
+                slabScale={slabScale}
+                groutVisible={groutVisible}
+                lighting={lighting}
+                viewAngle={viewAngle}
+                zoom={zoom}
+                compact
+              />
+            )
+          )}
 
-          {/* Floating Canvas Controls (Top-Right) */}
+          {environment !== 'Custom Space' && (compareMode || beforeAfterMode) && (
+            <>
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-white shadow-xs"
+                style={{ left: `${splitPercent}%` }}
+              />
+              <div className="pointer-events-none absolute top-2.5 left-2.5 right-28 flex items-center justify-between gap-2 text-[10px] font-semibold text-white">
+                <span className="px-2 py-0.5 rounded bg-black/75 truncate max-w-[48%]">
+                  {selectedProduct.name}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-black/75 truncate max-w-[48%]">
+                  {compareMode ? comparedProduct.name : 'Original'}
+                </span>
+              </div>
+            </>
+          )}
+
+          {/* Floating Canvas Controls (Top-Right, zero backdrop-blur over WebGL) */}
           <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+            {environment === 'Custom Space' ? (
+              <button
+                onClick={() => setShowCustomPins((v) => !v)}
+                aria-label={showCustomPins ? 'Hide corner pins' : 'Show corner pins'}
+                className="h-9 px-2.5 rounded-xl bg-black/75 text-white text-[10px] font-semibold flex items-center gap-1"
+              >
+                {showCustomPins ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                <span>{showCustomPins ? 'Hide Pins' : 'Adjust'}</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => threeRef.current?.resetCamera()}
+                aria-label="Reset 3D view"
+                className="w-9 h-9 rounded-xl bg-black/75 text-white flex items-center justify-center"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={() => setFullscreenOpen(true)}
               aria-label="Fullscreen HD Preview"
-              className="w-9 h-9 rounded-xl bg-black/60 backdrop-blur-sm text-white flex items-center justify-center"
+              className="w-9 h-9 rounded-xl bg-black/75 text-white flex items-center justify-center"
             >
               <Maximize2 className="w-4 h-4" />
             </button>
             <button
               onClick={handleSaveDesign}
               aria-label="Save Design"
-              className="w-9 h-9 rounded-xl bg-black/60 backdrop-blur-sm text-white flex items-center justify-center"
+              className="w-9 h-9 rounded-xl bg-black/75 text-white flex items-center justify-center"
             >
               <Bookmark className="w-4 h-4" />
             </button>
             <button
               onClick={handleCapturePng}
               aria-label="Download PNG"
-              className="w-9 h-9 rounded-xl bg-black/60 backdrop-blur-sm text-white flex items-center justify-center"
+              className="w-9 h-9 rounded-xl bg-black/75 text-white flex items-center justify-center"
             >
               <Camera className="w-4 h-4" />
             </button>
           </div>
 
-          {environment === 'Custom Space' && (
-            <div className="absolute top-2.5 left-2.5 bg-black/75 text-white text-[10px] px-2.5 py-1 rounded-lg flex items-center gap-1 pointer-events-none">
-              <Move className="w-3 h-3 text-[var(--sc-accent-light)]" />
-              <span>Drag 4 bronze pins</span>
-            </div>
+          {environment === 'Custom Space' ? (
+            showCustomPins && (
+              <div className="absolute top-2.5 left-2.5 bg-black/75 text-white text-[10px] px-2.5 py-1 rounded-lg flex items-center gap-1 pointer-events-none">
+                <Move className="w-3 h-3 text-[var(--sc-accent-light)]" />
+                <span>Drag 4 pins</span>
+              </div>
+            )
+          ) : (
+            !(compareMode || beforeAfterMode) && (
+              <div className="absolute top-2.5 left-2.5 bg-black/75 text-white text-[10px] px-2.5 py-1 rounded-lg flex items-center gap-1 pointer-events-none">
+                <RotateCw className="w-3 h-3 text-[var(--sc-accent-light)]" />
+                <span>3D · Drag to rotate</span>
+              </div>
+            )
           )}
 
           {(compareMode || beforeAfterMode) && (
-            <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center gap-2.5 bg-black/70 backdrop-blur-sm px-3 py-1.5 rounded-xl text-white">
+            <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center gap-2.5 bg-black/80 px-3 py-1.5 rounded-xl text-white">
               <span className="text-[10px] font-medium whitespace-nowrap shrink-0">
                 {compareMode ? 'Split' : 'After / Before'}
               </span>
@@ -1064,6 +1465,48 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
               </button>
             ))}
           </div>
+
+          {environment === 'Custom Space' && (
+            <div className="pt-1.5 border-t border-[var(--sc-border)] space-y-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] font-semibold text-[var(--sc-ink-muted)]">
+                  Photo Surface Preset:
+                </span>
+                <button
+                  onClick={() => setAutoBlendCustom((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-md border ${
+                    autoBlendCustom
+                      ? 'bg-[var(--sc-accent-soft)] text-[var(--sc-accent)] border-[var(--sc-accent)]/40'
+                      : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)] border-[var(--sc-border)]'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>Smart Object Fit</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ['floor', 'Floor Fit'],
+                    ['wall', 'Wall Fit'],
+                    ['countertop', 'Counter Fit'],
+                  ] as const
+                ).map(([presetKey, label]) => (
+                  <button
+                    key={presetKey}
+                    onClick={() => handleApplyCustomPreset(presetKey)}
+                    className={`min-h-[30px] text-[10px] font-semibold rounded-lg border ${
+                      customPreset === presetKey
+                        ? 'bg-[var(--sc-accent)] text-white border-[var(--sc-accent)]'
+                        : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-1.5 pt-1">
             {(
@@ -1229,12 +1672,40 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
               </button>
             </div>
             <div className="flex-1 flex items-center justify-center my-3 overflow-hidden">
-              <canvas
-                ref={fullscreenCanvasRef}
-                width={1440}
-                height={810}
-                className="max-w-full max-h-full rounded-xl aspect-[16/9]"
-              />
+              {environment === 'Custom Space' ? (
+                <canvas
+                  ref={fullscreenCanvasRef}
+                  width={1440}
+                  height={810}
+                  onPointerDown={handleCanvasPointerDown}
+                  onPointerMove={handleCanvasPointerMove}
+                  onPointerUp={handleCanvasPointerUp}
+                  onPointerLeave={handleCanvasPointerUp}
+                  className={`max-w-full max-h-full rounded-xl aspect-[16/9] ${
+                    showCustomPins ? 'cursor-crosshair touch-none' : ''
+                  }`}
+                />
+              ) : (
+                <div className="w-full max-w-4xl aspect-[16/9] rounded-xl overflow-hidden">
+                  <ThreeRoomVisualizer
+                    ref={fullscreenThreeRef}
+                    environment={environment}
+                    surface={surface}
+                    product={selectedProduct}
+                    compareMode={compareMode}
+                    comparedProduct={comparedProduct}
+                    beforeAfterMode={beforeAfterMode}
+                    splitPercent={splitPercent}
+                    slabFormat={slabFormat}
+                    slabScale={slabScale}
+                    groutVisible={groutVisible}
+                    lighting={lighting}
+                    viewAngle={viewAngle}
+                    zoom={zoom}
+                    compact
+                  />
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
               {activeProducts.map((prod) => (
@@ -1375,39 +1846,104 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 min-w-0 space-y-3">
-          <div className="relative bg-[var(--sc-hero)] rounded-2xl overflow-hidden border border-[var(--sc-border)]">
-            <canvas
-              ref={canvasRef}
-              width={1200}
-              height={675}
-              onPointerDown={handleCanvasPointerDown}
-              onPointerMove={handleCanvasPointerMove}
-              onPointerUp={handleCanvasPointerUp}
-              onPointerLeave={handleCanvasPointerUp}
-              className={`w-full h-auto block aspect-[16/9] ${
-                environment === 'Custom Space' ? 'cursor-crosshair' : ''
-              }`}
-            />
+          <div className="relative bg-[var(--sc-hero)] rounded-2xl overflow-hidden border border-[var(--sc-border)] aspect-[16/9]">
+            {environment === 'Custom Space' ? (
+              <canvas
+                ref={canvasRef}
+                width={1200}
+                height={675}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerLeave={handleCanvasPointerUp}
+                className={`w-full h-full block ${
+                  showCustomPins ? 'cursor-crosshair touch-none' : ''
+                }`}
+              />
+            ) : (
+              !fullscreenOpen && (
+                <ThreeRoomVisualizer
+                  ref={threeRef}
+                  environment={environment}
+                  surface={surface}
+                  product={selectedProduct}
+                  compareMode={compareMode}
+                  comparedProduct={comparedProduct}
+                  beforeAfterMode={beforeAfterMode}
+                  splitPercent={splitPercent}
+                  slabFormat={slabFormat}
+                  slabScale={slabScale}
+                  groutVisible={groutVisible}
+                  lighting={lighting}
+                  viewAngle={viewAngle}
+                  zoom={zoom}
+                />
+              )
+            )}
 
-            <button
-              onClick={() => setFullscreenOpen(true)}
-              aria-label="Open Fullscreen Clear Preview"
-              className="absolute top-3 right-3 p-2 bg-black/60 hover:bg-black/80 text-white rounded-lg backdrop-blur-xs transition-colors"
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
+            {environment !== 'Custom Space' && (compareMode || beforeAfterMode) && (
+              <>
+                <div
+                  className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-white shadow-xs"
+                  style={{ left: `${splitPercent}%` }}
+                />
+                <div className="pointer-events-none absolute top-3 left-3 bg-black/75 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">
+                  {selectedProduct.name} · {surface}
+                </div>
+                <div className="pointer-events-none absolute top-3 right-28 bg-black/75 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">
+                  {compareMode ? comparedProduct.name : `Original ${currentScene.label}`}
+                </div>
+              </>
+            )}
 
-            {environment === 'Custom Space' && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 bg-black/75 text-white text-[11px] px-3 py-1 rounded-lg flex items-center gap-1.5 pointer-events-none">
-                <Move className="w-3 h-3 text-[var(--sc-accent-light)]" />
-                <span>Drag the 4 bronze corner pins to fit your photo surface</span>
-              </div>
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              {environment === 'Custom Space' ? (
+                <button
+                  onClick={() => setShowCustomPins((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-black/75 hover:bg-black/90 text-white rounded-lg transition-colors"
+                >
+                  {showCustomPins ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                  <span>{showCustomPins ? 'Hide Pins' : 'Adjust Corners'}</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => threeRef.current?.resetCamera()}
+                  aria-label="Reset 3D Camera"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-black/75 hover:bg-black/90 text-white rounded-lg transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset 3D</span>
+                </button>
+              )}
+              <button
+                onClick={() => setFullscreenOpen(true)}
+                aria-label="Open Fullscreen Clear Preview"
+                className="p-2 bg-black/75 hover:bg-black/90 text-white rounded-lg transition-colors"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+            </div>
+
+            {environment === 'Custom Space' ? (
+              showCustomPins && (
+                <div className="absolute top-3 left-3 bg-black/75 text-white text-[11px] px-3 py-1.5 rounded-lg flex items-center gap-2 pointer-events-none">
+                  <Move className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />
+                  <span>Drag the 4 corner pins to fit your surface</span>
+                </div>
+              )
+            ) : (
+              !(compareMode || beforeAfterMode) && (
+                <div className="absolute top-3 left-3 bg-black/75 text-white text-[11px] px-3 py-1.5 rounded-lg flex items-center gap-2 pointer-events-none">
+                  <RotateCw className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />
+                  <span>Interactive 3D · Drag to orbit · Scroll to zoom</span>
+                </div>
+              )
             )}
 
             {(compareMode || beforeAfterMode) && (
-              <div className="absolute bottom-3 left-4 right-4 flex items-center gap-3 bg-black/65 backdrop-blur-sm px-3 py-2 rounded-lg text-white">
+              <div className="absolute bottom-3 left-4 right-4 flex items-center gap-3 bg-black/80 px-3 py-2 rounded-lg text-white">
                 <span className="text-[11px] font-medium whitespace-nowrap shrink-0">
-                  {compareMode ? 'Compare Split' : 'Granite / Original Room'}
+                  {compareMode ? 'Compare Split' : 'Granite / Original'}
                 </span>
                 <input
                   type="range"
@@ -1560,6 +2096,68 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
                   </button>
                 ))}
               </div>
+
+              {environment === 'Custom Space' && (
+                <div className="mt-3 pt-3 border-t border-[var(--sc-border)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-stone-700">
+                      Quick Fit Preset
+                    </span>
+                    <button
+                      onClick={() => handleApplyCustomPreset(customPreset)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--sc-accent)] hover:underline"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset Corners</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['floor', 'Floor Fit'],
+                        ['wall', 'Wall Fit'],
+                        ['countertop', 'Counter Fit'],
+                      ] as const
+                    ).map(([presetKey, label]) => (
+                      <button
+                        key={presetKey}
+                        onClick={() => handleApplyCustomPreset(presetKey)}
+                        className={`py-1.5 text-[11px] font-medium rounded-lg border transition-colors ${
+                          customPreset === presetKey
+                            ? 'bg-[var(--sc-accent)] text-white border-[var(--sc-accent)]'
+                            : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)] hover:bg-stone-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      onClick={() => setAutoBlendCustom((v) => !v)}
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-[11px] font-medium rounded-lg border transition-colors ${
+                        autoBlendCustom
+                          ? 'bg-[var(--sc-accent-soft)] text-[var(--sc-accent)] border-[var(--sc-accent)]/40'
+                          : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)] border-[var(--sc-border)]'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Smart Object Fit</span>
+                    </button>
+                    <button
+                      onClick={() => setShowCustomPins((v) => !v)}
+                      className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-medium rounded-lg border transition-colors ${
+                        showCustomPins
+                          ? 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
+                          : 'bg-stone-800 text-white border-stone-800'
+                      }`}
+                    >
+                      {showCustomPins ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                      <span>{showCustomPins ? 'Clean View' : 'Show Pins'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1708,7 +2306,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       </div>
 
       {fullscreenOpen && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col justify-between p-4 sm:p-6">
+        <div className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-4 sm:p-6">
           <div className="flex items-center justify-between text-white">
             <div>
               <p className="text-xs text-stone-300">
@@ -1733,12 +2331,39 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           </div>
 
           <div className="flex-1 flex items-center justify-center my-4 overflow-hidden">
-            <canvas
-              ref={fullscreenCanvasRef}
-              width={1440}
-              height={810}
-              className="max-w-full max-h-full rounded-xl shadow-2xl aspect-[16/9]"
-            />
+            {environment === 'Custom Space' ? (
+              <canvas
+                ref={fullscreenCanvasRef}
+                width={1440}
+                height={810}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerLeave={handleCanvasPointerUp}
+                className={`max-w-full max-h-full rounded-xl shadow-2xl aspect-[16/9] ${
+                  showCustomPins ? 'cursor-crosshair touch-none' : ''
+                }`}
+              />
+            ) : (
+              <div className="w-full max-w-6xl aspect-[16/9] rounded-xl overflow-hidden shadow-2xl">
+                <ThreeRoomVisualizer
+                  ref={fullscreenThreeRef}
+                  environment={environment}
+                  surface={surface}
+                  product={selectedProduct}
+                  compareMode={compareMode}
+                  comparedProduct={comparedProduct}
+                  beforeAfterMode={beforeAfterMode}
+                  splitPercent={splitPercent}
+                  slabFormat={slabFormat}
+                  slabScale={slabScale}
+                  groutVisible={groutVisible}
+                  lighting={lighting}
+                  viewAngle={viewAngle}
+                  zoom={zoom}
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-center gap-2 overflow-x-auto pb-1">

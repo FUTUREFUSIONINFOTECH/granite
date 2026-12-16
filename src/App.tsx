@@ -7,6 +7,7 @@ import { StoreWebApp } from './components/store/StoreWebApp';
 import { StoreMobileApp } from './components/store/StoreMobileApp';
 import { AdminWebApp } from './components/admin/AdminWebApp';
 import { ThemeColorPicker } from './components/common/ThemeColorPicker';
+import { DesktopMonitorFrame } from './components/common/DesktopMonitorFrame';
 import { BRAND_LOGO_IMAGE } from './data/seedData';
 import { AppPlatformMode } from './types/granite';
 
@@ -82,59 +83,36 @@ const PlatformShell: React.FC = () => {
         </div>
       </div>
 
-      {/* Strict 3-Zone Main Top Navigation Bar */}
-      <header className="bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] px-4 sm:px-8 h-[68px] sm:h-[78px] flex items-center justify-between gap-6 sticky top-0 z-40 no-print shrink-0">
-        {/* Zone 1: Prominent Granite Zone Logo + Wordmark */}
-        <button
-          onClick={() => {
-            setAppMode('customer-web');
-            setCustomerTab('shop');
-          }}
-          className="flex items-center gap-3 shrink-0 text-left"
-        >
-          <img
-            src={BRAND_LOGO_IMAGE}
-            alt="Granite Zone Logo"
-            className="w-12 h-12 sm:w-[58px] sm:h-[58px] rounded-xl object-cover shadow-md ring-1 ring-black/15 shrink-0"
-          />
-          <div>
-            <span className="font-editorial text-xl sm:text-[26px] font-semibold tracking-tight text-[var(--sc-ink)] leading-none block whitespace-nowrap">
-              Granite Zone
-            </span>
-            <span className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] uppercase text-[var(--sc-accent)] block mt-1 whitespace-nowrap">
-              Premium Granite &amp; Stone
-            </span>
-          </div>
-        </button>
+      {/* Website Views Framed in Desktop Monitor with Black Stand / Mobile Views in Android Frame */}
+      {isMobileAppMode ? (
+        <>
+          {/* Strict 3-Zone Main Top Navigation Bar */}
+          <header className="bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] px-4 sm:px-8 h-[68px] sm:h-[78px] flex items-center justify-between gap-6 sticky top-0 z-40 no-print shrink-0">
+            {/* Zone 1: Prominent Granite Zone Logo + Wordmark */}
+            <button
+              onClick={() => {
+                setAppMode('customer-web');
+                setCustomerTab('shop');
+              }}
+              className="flex items-center gap-3 shrink-0 text-left"
+            >
+              <img
+                src={BRAND_LOGO_IMAGE}
+                alt="Granite Zone Logo"
+                className="w-12 h-12 sm:w-[58px] sm:h-[58px] rounded-xl object-cover shadow-md ring-1 ring-black/15 shrink-0"
+              />
+              <div>
+                <span className="font-editorial text-xl sm:text-[26px] font-semibold tracking-tight text-[var(--sc-ink)] leading-none block whitespace-nowrap">
+                  Granite Zone
+                </span>
+                <span className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] uppercase text-[var(--sc-accent)] block mt-1 whitespace-nowrap">
+                  Premium Granite &amp; Stone
+                </span>
+              </div>
+            </button>
 
-        {/* Zone 2: 4–5 Single-Line Navigation Links */}
-        <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[var(--sc-ink-muted)]">
-          {appMode === 'customer-web' ? (
-            <>
-              {(
-                [
-                  ['shop', 'Collections'],
-                  ['stores', 'Branches'],
-                  ['preview', 'Room Preview'],
-                  ['orders', 'Orders'],
-                  ['profile', 'Account'],
-                ] as const
-              ).map(([tabKey, label]) => (
-                <button
-                  key={tabKey}
-                  onClick={() => setCustomerTab(tabKey)}
-                  className={`py-1 border-b transition-colors whitespace-nowrap shrink-0 ${
-                    customerTab === tabKey
-                      ? 'border-[var(--sc-accent)] text-[var(--sc-ink)] font-semibold'
-                      : 'border-transparent hover:text-[var(--sc-ink)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </>
-          ) : (
-            <>
+            {/* Zone 2: 4–5 Single-Line Navigation Links */}
+            <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[var(--sc-ink-muted)]">
               <button
                 onClick={() => setAppMode('customer-web')}
                 className="hover:text-[var(--sc-ink)] transition-colors whitespace-nowrap shrink-0"
@@ -162,128 +140,229 @@ const PlatformShell: React.FC = () => {
               </button>
               <button
                 onClick={() => setAppMode('store-web')}
-                className={`py-1 border-b transition-colors whitespace-nowrap shrink-0 ${
-                  appMode === 'store-web'
-                    ? 'border-[var(--sc-accent)] text-[var(--sc-ink)] font-semibold'
-                    : 'border-transparent hover:text-[var(--sc-ink)]'
-                }`}
+                className="hover:text-[var(--sc-ink)] transition-colors whitespace-nowrap shrink-0"
               >
                 Staff Portal
               </button>
               <button
                 onClick={() => setAppMode('admin-web')}
-                className={`py-1 border-b transition-colors whitespace-nowrap shrink-0 ${
-                  appMode === 'admin-web'
-                    ? 'border-[var(--sc-accent)] text-[var(--sc-ink)] font-semibold'
-                    : 'border-transparent hover:text-[var(--sc-ink)]'
-                }`}
+                className="hover:text-[var(--sc-ink)] transition-colors whitespace-nowrap shrink-0"
               >
                 Owner Console
               </button>
-            </>
-          )}
-        </nav>
+            </nav>
 
-        {/* Zone 3: Single Primary Action */}
-        <div className="shrink-0">
-          <button
-            onClick={handlePrimaryAction}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] rounded-lg hover:bg-[var(--sc-primary-hover)] transition-colors whitespace-nowrap shrink-0"
-          >
-            <ShoppingBag className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />
-            <span className="tabular-nums">
-              {appMode === 'customer-web'
-                ? `Bag (${cart.length})`
-                : appMode === 'store-web' || appMode === 'store-mobile'
-                ? `Live Orders (${activeOrdersCount})`
-                : 'Open Storefront'}
-            </span>
-          </button>
-        </div>
-      </header>
+            {/* Zone 3: Single Primary Action */}
+            <div className="shrink-0">
+              <button
+                onClick={handlePrimaryAction}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] rounded-lg hover:bg-[var(--sc-primary-hover)] transition-colors whitespace-nowrap shrink-0"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />
+                <span className="tabular-nums">
+                  {appMode === 'store-mobile' ? `Live Orders (${activeOrdersCount})` : 'Open Storefront'}
+                </span>
+              </button>
+            </div>
+          </header>
 
-      {/* Mobile Nav Strip for Customer Web on <md screens */}
-      {appMode === 'customer-web' && (
-        <div className="md:hidden bg-[var(--sc-surface)] border-b border-[var(--sc-border)] px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar no-print">
-          {(
-            [
-              ['shop', 'Collections'],
-              ['stores', 'Branches'],
-              ['preview', 'Room Preview'],
-              ['orders', 'Orders'],
-              ['profile', 'Account'],
-            ] as const
-          ).map(([tabKey, label]) => (
+          <main className="flex-1 min-h-0 overflow-hidden md:overflow-visible md:flex md:flex-col">
+            {appMode === 'customer-mobile' && <CustomerMobileApp />}
+            {appMode === 'store-mobile' && <StoreMobileApp />}
+          </main>
+        </>
+      ) : (
+        <DesktopMonitorFrame>
+          {/* Strict 3-Zone Main Top Navigation Bar */}
+          <header className="bg-[var(--sc-surface)]/95 backdrop-blur-md border-b border-[var(--sc-border)] px-4 sm:px-8 h-[68px] sm:h-[78px] flex items-center justify-between gap-6 sticky top-0 z-40 no-print shrink-0">
+            {/* Zone 1: Prominent Granite Zone Logo + Wordmark */}
             <button
-              key={tabKey}
-              onClick={() => setCustomerTab(tabKey)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
-                customerTab === tabKey
-                  ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)]'
-                  : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)]'
-              }`}
+              onClick={() => {
+                setAppMode('customer-web');
+                setCustomerTab('shop');
+              }}
+              className="flex items-center gap-3 shrink-0 text-left"
             >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Active Application Viewport */}
-      <main
-        className={
-          isMobileAppMode
-            ? 'flex-1 min-h-0 overflow-hidden md:overflow-visible md:flex md:flex-col'
-            : 'flex-1'
-        }
-      >
-        {appMode === 'customer-web' && (
-          <CustomerWebApp
-            activeTab={customerTab}
-            setActiveTab={setCustomerTab}
-            cartOpen={cartOpen}
-            setCartOpen={setCartOpen}
-          />
-        )}
-        {appMode === 'customer-mobile' && <CustomerMobileApp />}
-        {appMode === 'store-web' && <StoreWebApp />}
-        {appMode === 'store-mobile' && <StoreMobileApp />}
-        {appMode === 'admin-web' && <AdminWebApp />}
-      </main>
-
-      {/* Quiet Editorial Footer (hidden in viewport-locked Mobile App preview modes to avoid double scroll) */}
-      {!isMobileAppMode && (
-        <footer className="border-t border-[var(--sc-border)] bg-[var(--sc-surface)] px-4 sm:px-8 py-6 text-xs text-[var(--sc-ink-muted)] no-print">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
               <img
                 src={BRAND_LOGO_IMAGE}
-                alt="Granite Zone"
-                className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-black/10 shrink-0"
+                alt="Granite Zone Logo"
+                className="w-12 h-12 sm:w-[58px] sm:h-[58px] rounded-xl object-cover shadow-md ring-1 ring-black/15 shrink-0"
               />
               <div>
-                <span className="font-editorial text-base font-semibold text-[var(--sc-ink)] block leading-tight">
+                <span className="font-editorial text-xl sm:text-[26px] font-semibold tracking-tight text-[var(--sc-ink)] leading-none block whitespace-nowrap">
                   Granite Zone
                 </span>
-                <span>© 2026 Granite Zone · Premium Granite &amp; Stone · Branches, Staff &amp; Owner Platform</span>
+                <span className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] uppercase text-[var(--sc-accent)] block mt-1 whitespace-nowrap">
+                  Premium Granite &amp; Stone
+                </span>
+              </div>
+            </button>
+
+            {/* Zone 2: 4–5 Single-Line Navigation Links */}
+            <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[var(--sc-ink-muted)]">
+              {appMode === 'customer-web' ? (
+                <>
+                  {(
+                    [
+                      ['shop', 'Collections'],
+                      ['stores', 'Branches'],
+                      ['preview', 'Room Preview'],
+                      ['orders', 'Orders'],
+                      ['profile', 'Account'],
+                    ] as const
+                  ).map(([tabKey, label]) => (
+                    <button
+                      key={tabKey}
+                      onClick={() => setCustomerTab(tabKey)}
+                      className={`py-1 border-b transition-colors whitespace-nowrap shrink-0 ${
+                        customerTab === tabKey
+                          ? 'border-[var(--sc-accent)] text-[var(--sc-ink)] font-semibold'
+                          : 'border-transparent hover:text-[var(--sc-ink)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setAppMode('customer-web')}
+                    className="hover:text-[var(--sc-ink)] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Collections
+                  </button>
+                  <button
+                    onClick={() => {
+                      setAppMode('customer-web');
+                      setCustomerTab('preview');
+                    }}
+                    className="hover:text-[var(--sc-ink)] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Room Studio
+                  </button>
+                  <button
+                    onClick={() => setAppMode('customer-mobile')}
+                    className="py-1 border-b border-transparent hover:text-[var(--sc-ink)] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Customer App
+                  </button>
+                  <button
+                    onClick={() => setAppMode('store-web')}
+                    className={`py-1 border-b transition-colors whitespace-nowrap shrink-0 ${
+                      appMode === 'store-web'
+                        ? 'border-[var(--sc-accent)] text-[var(--sc-ink)] font-semibold'
+                        : 'border-transparent hover:text-[var(--sc-ink)]'
+                    }`}
+                  >
+                    Staff Portal
+                  </button>
+                  <button
+                    onClick={() => setAppMode('admin-web')}
+                    className={`py-1 border-b transition-colors whitespace-nowrap shrink-0 ${
+                      appMode === 'admin-web'
+                        ? 'border-[var(--sc-accent)] text-[var(--sc-ink)] font-semibold'
+                        : 'border-transparent hover:text-[var(--sc-ink)]'
+                    }`}
+                  >
+                    Owner Console
+                  </button>
+                </>
+              )}
+            </nav>
+
+            {/* Zone 3: Single Primary Action */}
+            <div className="shrink-0">
+              <button
+                onClick={handlePrimaryAction}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] rounded-lg hover:bg-[var(--sc-primary-hover)] transition-colors whitespace-nowrap shrink-0"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />
+                <span className="tabular-nums">
+                  {appMode === 'customer-web'
+                    ? `Bag (${cart.length})`
+                    : appMode === 'store-web'
+                    ? `Live Orders (${activeOrdersCount})`
+                    : 'Open Storefront'}
+                </span>
+              </button>
+            </div>
+          </header>
+
+          {/* Mobile Nav Strip for Customer Web on <md screens */}
+          {appMode === 'customer-web' && (
+            <div className="md:hidden bg-[var(--sc-surface)] border-b border-[var(--sc-border)] px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar no-print shrink-0">
+              {(
+                [
+                  ['shop', 'Collections'],
+                  ['stores', 'Branches'],
+                  ['preview', 'Room Preview'],
+                  ['orders', 'Orders'],
+                  ['profile', 'Account'],
+                ] as const
+              ).map(([tabKey, label]) => (
+                <button
+                  key={tabKey}
+                  onClick={() => setCustomerTab(tabKey)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
+                    customerTab === tabKey
+                      ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)]'
+                      : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Active Website Viewport */}
+          <main className="flex-1">
+            {appMode === 'customer-web' && (
+              <CustomerWebApp
+                activeTab={customerTab}
+                setActiveTab={setCustomerTab}
+                cartOpen={cartOpen}
+                setCartOpen={setCartOpen}
+              />
+            )}
+            {appMode === 'store-web' && <StoreWebApp />}
+            {appMode === 'admin-web' && <AdminWebApp />}
+          </main>
+
+          {/* Quiet Editorial Footer */}
+          <footer className="border-t border-[var(--sc-border)] bg-[var(--sc-surface)] px-4 sm:px-8 py-6 text-xs text-[var(--sc-ink-muted)] no-print shrink-0">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <img
+                  src={BRAND_LOGO_IMAGE}
+                  alt="Granite Zone"
+                  className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-black/10 shrink-0"
+                />
+                <div>
+                  <span className="font-editorial text-base font-semibold text-[var(--sc-ink)] block leading-tight">
+                    Granite Zone
+                  </span>
+                  <span>© 2026 Granite Zone · Premium Granite &amp; Stone · Branches, Staff &amp; Owner Platform</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-5">
+                <button onClick={() => setAppMode('customer-web')} className="hover:text-[var(--sc-ink)]">
+                  Customer Website
+                </button>
+                <button onClick={() => setAppMode('customer-mobile')} className="hover:text-[var(--sc-ink)]">
+                  Customer App
+                </button>
+                <button onClick={() => setAppMode('store-web')} className="hover:text-[var(--sc-ink)]">
+                  Staff Portal
+                </button>
+                <button onClick={() => setAppMode('admin-web')} className="hover:text-[var(--sc-ink)]">
+                  Owner Console
+                </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-5">
-              <button onClick={() => setAppMode('customer-web')} className="hover:text-[var(--sc-ink)]">
-                Customer Website
-              </button>
-              <button onClick={() => setAppMode('customer-mobile')} className="hover:text-[var(--sc-ink)]">
-                Customer App
-              </button>
-              <button onClick={() => setAppMode('store-web')} className="hover:text-[var(--sc-ink)]">
-                Staff Portal
-              </button>
-              <button onClick={() => setAppMode('admin-web')} className="hover:text-[var(--sc-ink)]">
-                Owner Console
-              </button>
-            </div>
-          </div>
-        </footer>
+          </footer>
+        </DesktopMonitorFrame>
       )}
     </div>
   );
