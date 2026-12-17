@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  Brush,
   Camera,
   Check,
   Columns2,
+  Eraser,
   Eye,
   EyeOff,
   Grid2x2,
   Layers,
   Maximize2,
+  MousePointerClick,
   Move,
   RotateCcw,
   RotateCw,
@@ -37,6 +40,13 @@ import {
   SurfaceMaskRegion,
 } from '../../utils/roomScenes';
 import { StoneImage } from '../common/StoneImage';
+import {
+  buildSegmentationResultFromSceneMap,
+  getCachedSceneSurfaceMap,
+  runFloorSegmentationPipeline,
+  runTapSurfaceSelection,
+} from '../../ai/floorPipeline';
+import { FloorSegmentationResult, SurfaceTargetCategory } from '../../ai/types';
 import {
   ThreeRoomVisualizer,
   ThreeRoomVisualizerHandle,
@@ -162,12 +172,12 @@ function createHomographyEvaluator(quad: QuadPoints, width: number, height: numb
   const denom = dx1 * dy2 - dx2 * dy1;
 
   if (Math.abs(denom) < 1e-4) {
-    return (u: number, v: number): [number, number] => {
+    return (u: number, v: number): [number, number, number] => {
       const topX = x0 + (x1 - x0) * u;
       const topY = y0 + (y1 - y0) * u;
       const botX = x3 + (x2 - x3) * u;
       const botY = y3 + (y2 - y3) * u;
-      return [topX + (botX - topX) * v, topY + (botY - topY) * v];
+      return [topX + (botX - topX) * v, topY + (botY - topY) * v, 1];
     };
   }
 
@@ -180,12 +190,12 @@ function createHomographyEvaluator(quad: QuadPoints, width: number, height: numb
   const e = y3 - y0 + h * y3;
   const f = y0;
 
-  return (u: number, v: number): [number, number] => {
+  return (u: number, v: number): [number, number, number] => {
     const w = g * u + h * v + 1;
     if (Math.abs(w) < 1e-5) {
-      return [x0, y0];
+      return [x0, y0, 0];
     }
-    return [(a * u + b * v + c) / w, (d * u + e * v + f) / w];
+    return [(a * u + b * v + c) / w, (d * u + e * v + f) / w, w];
   };
 }
 
@@ -226,9 +236,14 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   const [customPhotoUrl, setCustomPhotoUrl] = useState<string | null>(null);
   const [customPreset, setCustomPreset] = useState<'floor' | 'wall' | 'countertop'>('floor');
   const [customQuad, setCustomQuad] = useState<QuadPoints>(CUSTOM_SURFACE_PRESETS.floor);
-  const [showCustomPins, setShowCustomPins] = useState(true);
+  const [customTool, setCustomTool] = useState<'tap' | 'paint' | 'erase' | 'pins'>('tap');
+  const [brushSize, setBrushSize] = useState(26);
+  const [showCustomPins, setShowCustomPins] = useState(false);
   const [autoBlendCustom, setAutoBlendCustom] = useState(true);
   const [draggingPinIdx, setDraggingPinIdx] = useState<number | null>(null);
+  const [aiSegResult, setAiSegResult] = useState<FloorSegmentationResult | null>(null);
+  const [aiDetecting, setAiDetecting] = useState(false);
+  const [aiIncludeRugs, setAiIncludeRugs] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [customSqFt, setCustomSqFt] = useState<number>(160);
 
@@ -239,6 +254,10 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
   const compositeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stoneLayerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const maskLayerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const aiMaskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const aiMaskKeyRef = useRef<string>('');
+  const isBrushingRef = useRef(false);
+  const lastBrushPtRef = useRef<[number, number] | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const roomBufferCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const softRoomCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
@@ -298,6 +317,121 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       img.src = url;
     });
   }, [currentScene.imageUrl, customPhotoUrl, selectedProduct, comparedProduct]);
+
+  const surfaceToTargetCategory = (s: PreviewSurface): SurfaceTargetCategory => {
+    if (s === 'Staircase') return 'stairs';
+    if (s === 'Selected Wall Areas' || s === 'Kitchen Wall' || s === 'Bathroom Wall') {
+      return 'wall';
+    }
+    if (s === 'Kitchen Countertop') return 'countertop';
+    return 'floor';
+  };
+
+  const applyTargetCategoryFromResult = (
+    res: FloorSegmentationResult,
+    autoSelectBest: boolean
+  ) => {
+    setAiSegResult(res);
+    aiMaskKeyRef.current = '';
+    if (autoSelectBest) {
+      if (res.targetCategory === 'stairs') {
+        setSurface('Staircase');
+        setCustomPreset('floor');
+        setCustomSqFt(RECOMMENDED_SQFT.Staircase);
+      } else if (res.targetCategory === 'wall') {
+        setSurface('Selected Wall Areas');
+        setCustomPreset('wall');
+        setCustomSqFt(RECOMMENDED_SQFT['Selected Wall Areas']);
+      } else if (res.targetCategory === 'countertop') {
+        setSurface('Kitchen Countertop');
+        setCustomPreset('countertop');
+        setCustomSqFt(RECOMMENDED_SQFT['Kitchen Countertop']);
+      } else {
+        setSurface('Floor');
+        setCustomPreset('floor');
+        setCustomSqFt(RECOMMENDED_SQFT.Floor);
+      }
+    }
+
+    if (res.floorCoveragePercent >= 1.5) {
+      setCustomQuad(res.perspectiveQuad as QuadPoints);
+      setShowCustomPins(false);
+    } else {
+      // Clear any sparse stray dots so the user gets a clean photo ready for 1-tap selection
+      setAiSegResult({
+        ...res,
+        maskAlpha: new Uint8Array(res.maskAlpha.length),
+        floorCoveragePercent: 0,
+      });
+    }
+  };
+
+  const runAiSurfaceDetection = async (
+    targetUrl: string,
+    opts?: {
+      includeRugs?: boolean;
+      targetCategory?: SurfaceTargetCategory;
+      autoSelectBest?: boolean;
+      silent?: boolean;
+    }
+  ) => {
+    if (!targetUrl) return;
+    setAiDetecting(true);
+    try {
+      let img = imageCacheRef.current.get(targetUrl);
+      if (!img || !img.complete || img.naturalWidth === 0) {
+        img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const loader = new Image();
+          if (/^https?:\/\//i.test(targetUrl) && !targetUrl.startsWith(window.location.origin)) {
+            loader.crossOrigin = 'anonymous';
+          }
+          loader.onload = () => {
+            imageCacheRef.current.set(targetUrl, loader);
+            resolve(loader);
+          };
+          loader.onerror = () => reject(new Error('Failed to decode photo for AI detection.'));
+          loader.src = targetUrl;
+        });
+      }
+
+      const includeRugs = opts?.includeRugs ?? aiIncludeRugs;
+      const { result } = await runFloorSegmentationPipeline(img, targetUrl, {
+        includeRugs,
+        targetCategory: opts?.autoSelectBest ? undefined : opts?.targetCategory,
+      });
+
+      applyTargetCategoryFromResult(result, Boolean(opts?.autoSelectBest));
+      setCustomTool('tap');
+      setShowCustomPins(false);
+
+      if (!opts?.silent) {
+        if (result.floorCoveragePercent >= 1.5) {
+          const catLabel =
+            result.targetCategory === 'stairs'
+              ? 'staircase'
+              : result.targetCategory === 'wall'
+              ? 'wall'
+              : result.targetCategory === 'countertop'
+              ? 'countertop'
+              : 'floor';
+          showFeedback(
+            `AI fitted granite onto your ${catLabel} (${result.floorCoveragePercent}%). Tap any surface or brush to refine.`
+          );
+        } else {
+          showFeedback('Tap directly on any floor, wall, stairs, or counter in your photo.');
+        }
+      }
+      setRenderTick((t) => t + 1);
+    } catch {
+      if (!opts?.silent) {
+        showFeedback('Tap any surface on your photo or use Brush to apply granite.');
+      }
+      setCustomTool('tap');
+      setShowCustomPins(false);
+    } finally {
+      setAiDetecting(false);
+    }
+  };
 
   const renderSceneToCanvas = (
     targetCanvas: HTMLCanvasElement,
@@ -415,6 +549,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
             if (!isSingleJumbo && (r + c * 2) % 3 === 1) {
               bCtx.rotate(Math.PI);
             }
+            bCtx.filter = 'contrast(1.16) saturate(1.18) brightness(0.95)';
             bCtx.drawImage(
               stoneImg,
               cropX,
@@ -426,6 +561,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
               cellW + 1,
               cellH + 1
             );
+            bCtx.filter = 'none';
             bCtx.restore();
 
             // Subtle natural batch shade variation between adjacent cut tiles
@@ -447,14 +583,14 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           if (groutVisible && !isSingleJumbo) {
             bCtx.strokeStyle =
               prod.colorFamily === 'Black'
-                ? 'rgba(255,255,255,0.11)'
-                : 'rgba(18,18,16,0.18)';
-            bCtx.lineWidth = 0.9;
+                ? 'rgba(195,200,206,0.38)'
+                : 'rgba(20,18,16,0.42)';
+            bCtx.lineWidth = 1.25;
             bCtx.strokeRect(x, y, cellW, cellH);
 
             // Micro bevel highlight along top/left tile edges
-            bCtx.strokeStyle = 'rgba(255,255,255,0.06)';
-            bCtx.lineWidth = 0.6;
+            bCtx.strokeStyle = 'rgba(255,255,255,0.10)';
+            bCtx.lineWidth = 0.7;
             bCtx.beginPath();
             bCtx.moveTo(x + 1, y + cellH - 1);
             bCtx.lineTo(x + 1, y + 1);
@@ -502,35 +638,143 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       const mCtx = mCanvas.getContext('2d');
       if (!mCtx) return;
 
+      const activeAiMask =
+        environment === 'Custom Space' &&
+        aiSegResult &&
+        customTool !== 'pins' &&
+        aiSegResult.photoKey === roomUrl
+          ? aiSegResult
+          : null;
+
       // 1. Render homography-warped stone onto offscreen stone canvas
       sCtx.clearRect(0, 0, W, H);
       sCtx.imageSmoothingEnabled = true;
       sCtx.imageSmoothingQuality = 'high';
 
-      const gridU = 20;
-      const gridV = 20;
       const bufSize = stoneBuf.width;
       const evalHomography = createHomographyEvaluator(quad, W, H);
 
-      for (let iv = 0; iv < gridV; iv++) {
-        const v0 = iv / gridV;
-        const v1 = (iv + 1) / gridV;
-        for (let iu = 0; iu < gridU; iu++) {
-          const u0 = iu / gridU;
-          const u1 = (iu + 1) / gridU;
+      if (activeAiMask) {
+        // Extended horizon-safe tile grid so AI-segmented floors/walls/stairs extend smoothly without clipped 4-corner borders
+        const sub = 8;
+        const minIu = -6;
+        const maxIu = sub + 5;
+        const minIv = -4;
+        const maxIv = sub + 3;
+        for (let iv = minIv; iv <= maxIv; iv++) {
+          const v0 = iv / sub;
+          const v1 = (iv + 1) / sub;
+          const localV0 = (((iv % sub) + sub) % sub) / sub;
+          const localV1 = localV0 + 1 / sub;
+          const sy0 = localV0 * bufSize;
+          const sy1 = Math.min(bufSize, localV1 * bufSize);
+          for (let iu = minIu; iu <= maxIu; iu++) {
+            const u0 = iu / sub;
+            const u1 = (iu + 1) / sub;
+            const p00 = evalHomography(u0, v0);
+            const p10 = evalHomography(u1, v0);
+            const p11 = evalHomography(u1, v1);
+            const p01 = evalHomography(u0, v1);
+            if (p00[2] <= 0.08 || p10[2] <= 0.08 || p11[2] <= 0.08 || p01[2] <= 0.08) continue;
 
-          const [x00, y00] = evalHomography(u0, v0);
-          const [x10, y10] = evalHomography(u1, v0);
-          const [x11, y11] = evalHomography(u1, v1);
-          const [x01, y01] = evalHomography(u0, v1);
+            const maxPtX = Math.max(p00[0], p10[0], p11[0], p01[0]);
+            const minPtX = Math.min(p00[0], p10[0], p11[0], p01[0]);
+            const maxPtY = Math.max(p00[1], p10[1], p11[1], p01[1]);
+            const minPtY = Math.min(p00[1], p10[1], p11[1], p01[1]);
+            if (maxPtX < -24 || minPtX > W + 24 || maxPtY < -24 || minPtY > H + 24) continue;
 
-          const sx0 = u0 * bufSize;
-          const sx1 = u1 * bufSize;
-          const sy0 = v0 * bufSize;
-          const sy1 = v1 * bufSize;
+            const localU0 = (((iu % sub) + sub) % sub) / sub;
+            const localU1 = localU0 + 1 / sub;
+            const sx0 = localU0 * bufSize;
+            const sx1 = Math.min(bufSize, localU1 * bufSize);
 
-          drawTexturedTriangle(sCtx, stoneBuf, sx0, sy0, sx1, sy0, sx1, sy1, x00, y00, x10, y10, x11, y11);
-          drawTexturedTriangle(sCtx, stoneBuf, sx0, sy0, sx1, sy1, sx0, sy1, x00, y00, x11, y11, x01, y01);
+            drawTexturedTriangle(
+              sCtx,
+              stoneBuf,
+              sx0,
+              sy0,
+              sx1,
+              sy0,
+              sx1,
+              sy1,
+              p00[0],
+              p00[1],
+              p10[0],
+              p10[1],
+              p11[0],
+              p11[1]
+            );
+            drawTexturedTriangle(
+              sCtx,
+              stoneBuf,
+              sx0,
+              sy0,
+              sx1,
+              sy1,
+              sx0,
+              sy1,
+              p00[0],
+              p00[1],
+              p11[0],
+              p11[1],
+              p01[0],
+              p01[1]
+            );
+          }
+        }
+      } else {
+        const gridU = 20;
+        const gridV = 20;
+        for (let iv = 0; iv < gridV; iv++) {
+          const v0 = iv / gridV;
+          const v1 = (iv + 1) / gridV;
+          for (let iu = 0; iu < gridU; iu++) {
+            const u0 = iu / gridU;
+            const u1 = (iu + 1) / gridU;
+
+            const p00 = evalHomography(u0, v0);
+            const p10 = evalHomography(u1, v0);
+            const p11 = evalHomography(u1, v1);
+            const p01 = evalHomography(u0, v1);
+
+            const sx0 = u0 * bufSize;
+            const sx1 = u1 * bufSize;
+            const sy0 = v0 * bufSize;
+            const sy1 = v1 * bufSize;
+
+            drawTexturedTriangle(
+              sCtx,
+              stoneBuf,
+              sx0,
+              sy0,
+              sx1,
+              sy0,
+              sx1,
+              sy1,
+              p00[0],
+              p00[1],
+              p10[0],
+              p10[1],
+              p11[0],
+              p11[1]
+            );
+            drawTexturedTriangle(
+              sCtx,
+              stoneBuf,
+              sx0,
+              sy0,
+              sx1,
+              sy1,
+              sx0,
+              sy1,
+              p00[0],
+              p00[1],
+              p11[0],
+              p11[1],
+              p01[0],
+              p01[1]
+            );
+          }
         }
       }
 
@@ -539,37 +783,82 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
         sCtx.fillRect(0, 0, W, H);
       }
 
-      // 2. Render softly feathered polygon mask onto offscreen mask canvas
+      // 2. Render softly feathered AI pixel mask (or manual polygon mask) onto offscreen mask canvas
       mCtx.clearRect(0, 0, W, H);
-      mCtx.save();
-      mCtx.filter = 'blur(0.75px)';
-      mCtx.fillStyle = '#FFFFFF';
-      mCtx.beginPath();
-      polygons.forEach((poly) => {
-        poly.forEach(([nx, ny], idx) => {
-          if (idx === 0) mCtx.moveTo(nx * W, ny * H);
-          else mCtx.lineTo(nx * W, ny * H);
+      if (activeAiMask) {
+        const maskKey = `${activeAiMask.photoKey}_${activeAiMask.targetCategory}_${activeAiMask.includeRugs}_${activeAiMask.maskWidth}x${activeAiMask.maskHeight}`;
+        let aiCanvas = aiMaskCanvasRef.current;
+        if (!aiCanvas) {
+          aiCanvas = document.createElement('canvas');
+          aiMaskCanvasRef.current = aiCanvas;
+        }
+        if (
+          aiMaskKeyRef.current !== maskKey ||
+          aiCanvas.width !== activeAiMask.maskWidth ||
+          aiCanvas.height !== activeAiMask.maskHeight
+        ) {
+          aiCanvas.width = activeAiMask.maskWidth;
+          aiCanvas.height = activeAiMask.maskHeight;
+          const aCtx = aiCanvas.getContext('2d');
+          if (aCtx) {
+            const imgData = aCtx.createImageData(activeAiMask.maskWidth, activeAiMask.maskHeight);
+            const px = imgData.data;
+            const alphaArr = activeAiMask.maskAlpha;
+            for (let i = 0; i < alphaArr.length; i++) {
+              const p = i * 4;
+              px[p] = 255;
+              px[p + 1] = 255;
+              px[p + 2] = 255;
+              px[p + 3] = alphaArr[i];
+            }
+            aCtx.putImageData(imgData, 0, 0);
+            aiMaskKeyRef.current = maskKey;
+          }
+        }
+        mCtx.save();
+        mCtx.imageSmoothingEnabled = true;
+        mCtx.imageSmoothingQuality = 'high';
+        mCtx.drawImage(aiCanvas, 0, 0, W, H);
+        mCtx.restore();
+      } else {
+        mCtx.save();
+        mCtx.filter = 'blur(0.75px)';
+        mCtx.fillStyle = '#FFFFFF';
+        mCtx.beginPath();
+        polygons.forEach((poly) => {
+          poly.forEach(([nx, ny], idx) => {
+            if (idx === 0) mCtx.moveTo(nx * W, ny * H);
+            else mCtx.lineTo(nx * W, ny * H);
+          });
+          mCtx.closePath();
         });
-        mCtx.closePath();
-      });
-      mCtx.fill();
-      mCtx.restore();
+        mCtx.fill();
+        mCtx.filter = 'none';
+        mCtx.restore();
+      }
 
       // 3. Compute exact bounding box clamped to active split clip region
       let minX = W;
       let maxX = 0;
       let minY = H;
       let maxY = 0;
-      polygons.forEach((poly) => {
-        poly.forEach(([nx, ny]) => {
-          const px = nx * W;
-          const py = ny * H;
-          if (px < minX) minX = px;
-          if (px > maxX) maxX = px;
-          if (py < minY) minY = py;
-          if (py > maxY) maxY = py;
+      if (activeAiMask) {
+        minX = 0;
+        maxX = W;
+        minY = 0;
+        maxY = H;
+      } else {
+        polygons.forEach((poly) => {
+          poly.forEach(([nx, ny]) => {
+            const px = nx * W;
+            const py = ny * H;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          });
         });
-      });
+      }
 
       const clampedMinX = Math.max(0, Math.floor(clipLeftX), Math.floor(minX) - 2);
       const clampedMaxX = Math.min(W, Math.ceil(clipRightX), Math.ceil(maxX) + 2);
@@ -700,7 +989,12 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
             clampVal((232 - origLum) / 18, 0, 1) *
             clampVal((sat - 8) / 12, 0, 1);
           blendWeight *= woodW;
-        } else if (environment === 'Custom Space' && autoBlendCustom && customSamples.length >= 5) {
+        } else if (
+          environment === 'Custom Space' &&
+          !activeAiMask &&
+          autoBlendCustom &&
+          customSamples.length >= 5
+        ) {
           const lumDrop = Math.max(0, refLum - 58 - origLum);
           const protectDark = clampVal(lumDrop / 28, 0, 0.92);
           const colorDist =
@@ -911,16 +1205,23 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       ctx.fillText(`Loading ${currentScene.label} photography...`, W / 2, H / 2);
     }
 
+    const canPaintCustomSurface =
+      environment !== 'Custom Space' ||
+      (!aiDetecting &&
+        (customTool === 'pins' || (aiSegResult && aiSegResult.photoKey === roomUrl)));
+
     const mask = getSurfaceMask(environment, surface, customQuad);
     const splitX = (splitPercent / 100) * W;
 
-    if (compareMode) {
-      drawProjectiveSurface(selectedProduct, mask, 0, splitX);
-      drawProjectiveSurface(comparedProduct, mask, splitX, W);
-    } else if (beforeAfterMode) {
-      drawProjectiveSurface(selectedProduct, mask, 0, splitX);
-    } else {
-      drawProjectiveSurface(selectedProduct, mask, 0, W);
+    if (canPaintCustomSurface) {
+      if (compareMode) {
+        drawProjectiveSurface(selectedProduct, mask, 0, splitX);
+        drawProjectiveSurface(comparedProduct, mask, splitX, W);
+      } else if (beforeAfterMode) {
+        drawProjectiveSurface(selectedProduct, mask, 0, splitX);
+      } else {
+        drawProjectiveSurface(selectedProduct, mask, 0, W);
+      }
     }
 
     if (lighting === 'Warm Evening') {
@@ -945,11 +1246,15 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     targetCtx.translate(-W / 2, -H / 2);
     targetCtx.drawImage(comp, 0, 0, W, H);
 
-    // Draw interactive corner handles strictly on live preview canvas (never baked into PNG exports/saved designs)
-    if (environment === 'Custom Space' && showCustomPins && !options?.hideCustomGuides) {
+    // Only draw perspective guide pins when user explicitly enables Perspective Angle adjustment mode
+    if (
+      environment === 'Custom Space' &&
+      (customTool === 'pins' || showCustomPins) &&
+      !options?.hideCustomGuides
+    ) {
       targetCtx.save();
-      targetCtx.strokeStyle = 'rgba(255,255,255,0.85)';
-      targetCtx.lineWidth = 1.6 / zoom;
+      targetCtx.strokeStyle = 'rgba(255,255,255,0.82)';
+      targetCtx.lineWidth = 1.5 / zoom;
       targetCtx.setLineDash([6 / zoom, 4 / zoom]);
       targetCtx.beginPath();
       customQuad.forEach(([nx, ny], idx) => {
@@ -963,7 +1268,7 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
       customQuad.forEach(([nx, ny]) => {
         targetCtx.fillStyle = '#8C6239';
         targetCtx.beginPath();
-        targetCtx.arc(nx * W, ny * H, 7.5 / zoom, 0, Math.PI * 2);
+        targetCtx.arc(nx * W, ny * H, 7 / zoom, 0, Math.PI * 2);
         targetCtx.fill();
         targetCtx.strokeStyle = '#FFFFFF';
         targetCtx.lineWidth = 2 / zoom;
@@ -1027,42 +1332,173 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     return [nx, ny];
   };
 
+  const paintMaskStroke = (nx: number, ny: number, isAdd: boolean) => {
+    const roomUrl =
+      environment === 'Custom Space' && customPhotoUrl
+        ? customPhotoUrl
+        : ROOM_SCENES['Custom Space'].imageUrl;
+    const img = imageCacheRef.current.get(roomUrl);
+    const baseW = aiSegResult?.photoKey === roomUrl ? aiSegResult.maskWidth : 384;
+    const baseH =
+      aiSegResult?.photoKey === roomUrl
+        ? aiSegResult.maskHeight
+        : img && img.naturalWidth > 0
+        ? Math.max(96, Math.round((384 * img.naturalHeight) / img.naturalWidth))
+        : 216;
+
+    const current: FloorSegmentationResult =
+      aiSegResult && aiSegResult.photoKey === roomUrl
+        ? aiSegResult
+        : {
+            photoKey: roomUrl,
+            targetCategory: surfaceToTargetCategory(surface),
+            imageWidth: img?.naturalWidth || 1200,
+            imageHeight: img?.naturalHeight || 675,
+            maskWidth: baseW,
+            maskHeight: baseH,
+            maskAlpha: new Uint8Array(baseW * baseH),
+            binaryMask: new Uint8Array(baseW * baseH),
+            contourPoints: [],
+            perspectiveQuad: customQuad,
+            geometryType: 'complex-mask',
+            quadFitIoU: 1,
+            floorCoveragePercent: 0,
+            confidenceScore: 1,
+            detectedExclusions: [],
+            backendUsed: 'wasm',
+            inferenceMs: 0,
+            postProcessMs: 0,
+            includeRugs: aiIncludeRugs,
+            isManuallyAdjusted: false,
+          };
+
+    const nextAlpha = new Uint8Array(current.maskAlpha);
+    const prevPt = lastBrushPtRef.current || [nx, ny];
+    const distNorm = Math.hypot(nx - prevPt[0], ny - prevPt[1]);
+    const steps = Math.max(1, Math.ceil(distNorm * 90));
+    const rPx = Math.max(4, (brushSize / 720) * current.maskWidth);
+    const rSq = rPx * rPx;
+
+    for (let s = 0; s <= steps; s++) {
+      const t = steps === 0 ? 1 : s / steps;
+      const sx = prevPt[0] + (nx - prevPt[0]) * t;
+      const sy = prevPt[1] + (ny - prevPt[1]) * t;
+      const cx = sx * current.maskWidth;
+      const cy = sy * current.maskHeight;
+
+      const minX = Math.max(0, Math.floor(cx - rPx));
+      const maxX = Math.min(current.maskWidth - 1, Math.ceil(cx + rPx));
+      const minY = Math.max(0, Math.floor(cy - rPx));
+      const maxY = Math.min(current.maskHeight - 1, Math.ceil(cy + rPx));
+
+      for (let y = minY; y <= maxY; y++) {
+        const dy = y - cy;
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - cx;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > rSq) continue;
+          const falloff = Math.min(1, (1 - Math.sqrt(distSq) / rPx) * 2.2);
+          const idx = y * current.maskWidth + x;
+          if (isAdd) {
+            nextAlpha[idx] = Math.max(nextAlpha[idx], Math.round(255 * falloff));
+          } else {
+            nextAlpha[idx] = Math.min(nextAlpha[idx], Math.round(255 * (1 - falloff)));
+          }
+        }
+      }
+    }
+
+    lastBrushPtRef.current = [nx, ny];
+    aiMaskKeyRef.current = '';
+    setAiSegResult({
+      ...current,
+      maskAlpha: nextAlpha,
+      geometryType: 'complex-mask',
+    });
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (environment !== 'Custom Space' || !showCustomPins) return;
+    if (environment !== 'Custom Space' || aiDetecting) return;
     const coords = toSceneNormalizedCoords(e.clientX, e.clientY, e.currentTarget);
     if (!coords) return;
     const [nx, ny] = coords;
-    let closestIdx: number | null = null;
-    let minDist = 0.075 / zoom;
-    customQuad.forEach(([px, py], i) => {
-      const d = Math.hypot(px - nx, py - ny);
-      if (d < minDist) {
-        minDist = d;
-        closestIdx = i;
+
+    if (customTool === 'pins' || showCustomPins) {
+      let closestIdx: number | null = null;
+      let minDist = 0.075 / zoom;
+      customQuad.forEach(([px, py], i) => {
+        const d = Math.hypot(px - nx, py - ny);
+        if (d < minDist) {
+          minDist = d;
+          closestIdx = i;
+        }
+      });
+      if (closestIdx !== null) {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        setDraggingPinIdx(closestIdx);
       }
-    });
-    if (closestIdx !== null) {
+      return;
+    }
+
+    if (customTool === 'paint' || customTool === 'erase') {
       e.currentTarget.setPointerCapture?.(e.pointerId);
-      setDraggingPinIdx(closestIdx);
+      isBrushingRef.current = true;
+      lastBrushPtRef.current = [nx, ny];
+      paintMaskStroke(nx, ny, customTool === 'paint');
+      return;
+    }
+
+    if (customTool === 'tap') {
+      const roomUrl = customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl;
+      const img = imageCacheRef.current.get(roomUrl);
+      if (!img || !img.complete || img.naturalWidth === 0) return;
+      const tappedResult = runTapSurfaceSelection(img, roomUrl, nx, ny);
+      if (tappedResult && tappedResult.floorCoveragePercent >= 0.4) {
+        applyTargetCategoryFromResult(tappedResult, true);
+        setRenderTick((t) => t + 1);
+        const label =
+          tappedResult.targetCategory === 'stairs'
+            ? 'Staircase'
+            : tappedResult.targetCategory === 'wall'
+            ? 'Wall'
+            : tappedResult.targetCategory === 'countertop'
+            ? 'Countertop'
+            : 'Floor';
+        showFeedback(`Selected ${label} at your tap. Switch slabs or use Brush to refine.`);
+      } else {
+        showFeedback('Try tapping directly on the main floor, wall, stairs, or use Paint brush.');
+      }
     }
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (draggingPinIdx === null) return;
     const coords = toSceneNormalizedCoords(e.clientX, e.clientY, e.currentTarget);
     if (!coords) return;
-    const nx = Math.max(0.01, Math.min(0.99, coords[0]));
-    const ny = Math.max(0.04, Math.min(0.99, coords[1]));
-    setCustomQuad((prev) => prev.map((pt, i) => (i === draggingPinIdx ? [nx, ny] : pt)) as QuadPoints);
+
+    if (draggingPinIdx !== null) {
+      const nx = Math.max(0.01, Math.min(0.99, coords[0]));
+      const ny = Math.max(0.04, Math.min(0.99, coords[1]));
+      setCustomQuad(
+        (prev) => prev.map((pt, i) => (i === draggingPinIdx ? [nx, ny] : pt)) as QuadPoints
+      );
+      return;
+    }
+
+    if (isBrushingRef.current && (customTool === 'paint' || customTool === 'erase')) {
+      paintMaskStroke(coords[0], coords[1], customTool === 'paint');
+    }
   };
 
   const handleCanvasPointerUp = () => {
     setDraggingPinIdx(null);
+    isBrushingRef.current = false;
+    lastBrushPtRef.current = null;
   };
 
   const handleApplyCustomPreset = (preset: 'floor' | 'wall' | 'countertop') => {
     setCustomPreset(preset);
-    setCustomQuad(CUSTOM_SURFACE_PRESETS[preset]);
+    setCustomTool('tap');
+    setShowCustomPins(false);
     const mappedSurface: PreviewSurface =
       preset === 'wall'
         ? 'Selected Wall Areas'
@@ -1071,7 +1507,22 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
         : 'Floor';
     setSurface(mappedSurface);
     setCustomSqFt(RECOMMENDED_SQFT[mappedSurface]);
-    setShowCustomPins(true);
+
+    const targetUrl = customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl;
+    const cachedMap = getCachedSceneSurfaceMap(targetUrl);
+    if (cachedMap) {
+      const nextResult = buildSegmentationResultFromSceneMap(cachedMap, preset, aiIncludeRugs);
+      applyTargetCategoryFromResult(nextResult, false);
+      if (nextResult.floorCoveragePercent < 1.5) {
+        showFeedback(`No full ${preset} auto-found; tap directly on any ${preset} in the photo.`);
+      }
+    } else {
+      void runAiSurfaceDetection(targetUrl, {
+        includeRugs: aiIncludeRugs,
+        targetCategory: preset,
+        silent: false,
+      });
+    }
   };
 
   const handleSelectEnvironment = (env: PreviewEnvironment) => {
@@ -1080,7 +1531,16 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     setSurface(defaultSurf);
     setCustomSqFt(RECOMMENDED_SQFT[defaultSurf]);
     if (env === 'Custom Space') {
-      setShowCustomPins(true);
+      const targetUrl = customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl;
+      setCustomTool('tap');
+      setShowCustomPins(false);
+      if (!aiSegResult || aiSegResult.photoKey !== targetUrl) {
+        void runAiSurfaceDetection(targetUrl, {
+          includeRugs: aiIncludeRugs,
+          autoSelectBest: true,
+          silent: true,
+        });
+      }
     }
   };
 
@@ -1088,15 +1548,24 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     setSurface(surf);
     setCustomSqFt(RECOMMENDED_SQFT[surf]);
     if (environment === 'Custom Space') {
-      if (surf === 'Selected Wall Areas' || surf === 'Kitchen Wall' || surf === 'Bathroom Wall') {
-        setCustomPreset('wall');
-        setCustomQuad(CUSTOM_SURFACE_PRESETS.wall);
-      } else if (surf === 'Kitchen Countertop') {
-        setCustomPreset('countertop');
-        setCustomQuad(CUSTOM_SURFACE_PRESETS.countertop);
-      } else if (surf === 'Floor' || surf === 'Bathroom Floor') {
-        setCustomPreset('floor');
-        setCustomQuad(CUSTOM_SURFACE_PRESETS.floor);
+      const category = surfaceToTargetCategory(surf);
+      setCustomPreset(category === 'wall' ? 'wall' : category === 'countertop' ? 'countertop' : 'floor');
+      setCustomTool('tap');
+      setShowCustomPins(false);
+      const targetUrl = customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl;
+      const cachedMap = getCachedSceneSurfaceMap(targetUrl);
+      if (cachedMap) {
+        const nextResult = buildSegmentationResultFromSceneMap(cachedMap, category, aiIncludeRugs);
+        applyTargetCategoryFromResult(nextResult, false);
+        if (nextResult.floorCoveragePercent < 1.5) {
+          showFeedback(`Tap on the ${surf.toLowerCase()} in your photo to preview granite.`);
+        }
+      } else {
+        void runAiSurfaceDetection(targetUrl, {
+          includeRugs: aiIncludeRugs,
+          targetCategory: category,
+          silent: true,
+        });
       }
     }
   };
@@ -1166,14 +1635,21 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setCustomPhotoUrl(reader.result);
+        const uploadedUrl = reader.result;
+        setCustomPhotoUrl(uploadedUrl);
         setEnvironment('Custom Space');
         setCustomPreset('floor');
         setCustomQuad(CUSTOM_SURFACE_PRESETS.floor);
         setSurface('Floor');
-        setShowCustomPins(true);
+        setAiSegResult(null);
+        setCustomTool('tap');
+        setShowCustomPins(false);
         setAutoBlendCustom(true);
-        showFeedback('Room photo loaded. Pick Floor / Wall / Countertop or adjust the 4 pins.');
+        showFeedback('AI scanning your room photo...');
+        void runAiSurfaceDetection(uploadedUrl, {
+          includeRugs: aiIncludeRugs,
+          autoSelectBest: true,
+        });
       }
     };
     reader.readAsDataURL(file);
@@ -1215,7 +1691,9 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
               onPointerUp={handleCanvasPointerUp}
               onPointerLeave={handleCanvasPointerUp}
               className={`w-full h-full block ${
-                showCustomPins ? 'cursor-crosshair touch-none' : ''
+                customTool === 'paint' || customTool === 'erase' || customTool === 'pins'
+                  ? 'cursor-crosshair touch-none'
+                  : 'cursor-pointer'
               }`}
             />
           ) : (
@@ -1240,6 +1718,15 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
             )
           )}
 
+          {environment === 'Custom Space' && aiDetecting && (
+            <div className="pointer-events-none absolute inset-0 bg-black/45 flex items-center justify-center">
+              <div className="px-3.5 py-2 rounded-xl bg-black/85 text-white text-xs font-medium flex items-center gap-2 border border-white/15">
+                <Sparkles className="w-4 h-4 text-[var(--sc-accent-light)] animate-pulse" />
+                <span>AI scanning surfaces...</span>
+              </div>
+            </div>
+          )}
+
           {environment !== 'Custom Space' && (compareMode || beforeAfterMode) && (
             <>
               <div
@@ -1261,12 +1748,16 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
             {environment === 'Custom Space' ? (
               <button
-                onClick={() => setShowCustomPins((v) => !v)}
-                aria-label={showCustomPins ? 'Hide corner pins' : 'Show corner pins'}
+                onClick={() => {
+                  const next = customTool === 'pins' ? 'tap' : 'pins';
+                  setCustomTool(next);
+                  setShowCustomPins(next === 'pins');
+                }}
+                aria-label="Adjust perspective angle"
                 className="h-9 px-2.5 rounded-xl bg-black/75 text-white text-[10px] font-semibold flex items-center gap-1"
               >
-                {showCustomPins ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
-                <span>{showCustomPins ? 'Hide Pins' : 'Adjust'}</span>
+                {customTool === 'pins' ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                <span>{customTool === 'pins' ? 'Done' : 'Angle'}</span>
               </button>
             ) : (
               <button
@@ -1301,10 +1792,21 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
           </div>
 
           {environment === 'Custom Space' ? (
-            showCustomPins && (
+            !aiDetecting && (
               <div className="absolute top-2.5 left-2.5 bg-black/75 text-white text-[10px] px-2.5 py-1 rounded-lg flex items-center gap-1 pointer-events-none">
-                <Move className="w-3 h-3 text-[var(--sc-accent-light)]" />
-                <span>Drag 4 pins</span>
+                {customTool === 'tap' && <MousePointerClick className="w-3 h-3 text-[var(--sc-accent-light)]" />}
+                {customTool === 'paint' && <Brush className="w-3 h-3 text-[var(--sc-accent-light)]" />}
+                {customTool === 'erase' && <Eraser className="w-3 h-3 text-[var(--sc-accent-light)]" />}
+                {customTool === 'pins' && <Move className="w-3 h-3 text-[var(--sc-accent-light)]" />}
+                <span>
+                  {customTool === 'tap'
+                    ? 'Tap surface to fill'
+                    : customTool === 'paint'
+                    ? 'Brush to add granite'
+                    : customTool === 'erase'
+                    ? 'Brush to erase'
+                    : 'Drag 4 pins'}
+                </span>
               </div>
             )
           ) : (
@@ -1468,42 +1970,81 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
 
           {environment === 'Custom Space' && (
             <div className="pt-1.5 border-t border-[var(--sc-border)] space-y-2">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[10px] font-semibold text-[var(--sc-ink-muted)]">
-                  Photo Surface Preset:
-                </span>
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
-                  onClick={() => setAutoBlendCustom((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-md border ${
-                    autoBlendCustom
+                  onClick={() => {
+                    setCustomTool('tap');
+                    setShowCustomPins(false);
+                  }}
+                  className={`min-h-[32px] inline-flex items-center justify-center gap-1 text-[10px] font-semibold rounded-lg border ${
+                    customTool === 'tap'
+                      ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] border-[var(--sc-primary)]'
+                      : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
+                  }`}
+                >
+                  <MousePointerClick className="w-3 h-3" />
+                  <span>Tap Area</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setCustomTool('paint');
+                    setShowCustomPins(false);
+                  }}
+                  className={`min-h-[32px] inline-flex items-center justify-center gap-1 text-[10px] font-semibold rounded-lg border ${
+                    customTool === 'paint'
+                      ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] border-[var(--sc-primary)]'
+                      : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
+                  }`}
+                >
+                  <Brush className="w-3 h-3" />
+                  <span>Paint</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setCustomTool('erase');
+                    setShowCustomPins(false);
+                  }}
+                  className={`min-h-[32px] inline-flex items-center justify-center gap-1 text-[10px] font-semibold rounded-lg border ${
+                    customTool === 'erase'
+                      ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] border-[var(--sc-primary)]'
+                      : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
+                  }`}
+                >
+                  <Eraser className="w-3 h-3" />
+                  <span>Erase</span>
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-1.5">
+                <button
+                  onClick={() =>
+                    void runAiSurfaceDetection(
+                      customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl,
+                      { includeRugs: aiIncludeRugs, autoSelectBest: true }
+                    )
+                  }
+                  disabled={aiDetecting}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold rounded-lg bg-[var(--sc-accent)] text-white disabled:opacity-60"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{aiDetecting ? 'Scanning...' : 'AI Auto-Detect'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    const next = !aiIncludeRugs;
+                    setAiIncludeRugs(next);
+                    void runAiSurfaceDetection(
+                      customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl,
+                      { includeRugs: next, targetCategory: surfaceToTargetCategory(surface) }
+                    );
+                  }}
+                  className={`px-2 py-1 text-[10px] font-semibold rounded-lg border ${
+                    !aiIncludeRugs
                       ? 'bg-[var(--sc-accent-soft)] text-[var(--sc-accent)] border-[var(--sc-accent)]/40'
                       : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)] border-[var(--sc-border)]'
                   }`}
                 >
-                  <Sparkles className="w-3 h-3" />
-                  <span>Smart Object Fit</span>
+                  {aiIncludeRugs ? 'Cover Rugs' : 'Keep Rugs'}
                 </button>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    ['floor', 'Floor Fit'],
-                    ['wall', 'Wall Fit'],
-                    ['countertop', 'Counter Fit'],
-                  ] as const
-                ).map(([presetKey, label]) => (
-                  <button
-                    key={presetKey}
-                    onClick={() => handleApplyCustomPreset(presetKey)}
-                    className={`min-h-[30px] text-[10px] font-semibold rounded-lg border ${
-                      customPreset === presetKey
-                        ? 'bg-[var(--sc-accent)] text-white border-[var(--sc-accent)]'
-                        : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
               </div>
             </div>
           )}
@@ -1682,7 +2223,9 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
                   onPointerUp={handleCanvasPointerUp}
                   onPointerLeave={handleCanvasPointerUp}
                   className={`max-w-full max-h-full rounded-xl aspect-[16/9] ${
-                    showCustomPins ? 'cursor-crosshair touch-none' : ''
+                    customTool === 'paint' || customTool === 'erase' || customTool === 'pins'
+                      ? 'cursor-crosshair touch-none'
+                      : 'cursor-pointer'
                   }`}
                 />
               ) : (
@@ -1857,7 +2400,9 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
                 onPointerUp={handleCanvasPointerUp}
                 onPointerLeave={handleCanvasPointerUp}
                 className={`w-full h-full block ${
-                  showCustomPins ? 'cursor-crosshair touch-none' : ''
+                  customTool === 'paint' || customTool === 'erase' || customTool === 'pins'
+                    ? 'cursor-crosshair touch-none'
+                    : 'cursor-pointer'
                 }`}
               />
             ) : (
@@ -1881,6 +2426,15 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
               )
             )}
 
+            {environment === 'Custom Space' && aiDetecting && (
+              <div className="pointer-events-none absolute inset-0 bg-black/45 flex items-center justify-center">
+                <div className="px-4 py-2.5 rounded-xl bg-black/85 text-white text-xs font-medium flex items-center gap-2 border border-white/15">
+                  <Sparkles className="w-4 h-4 text-[var(--sc-accent-light)] animate-pulse" />
+                  <span>AI scanning floor, stairs, walls &amp; counters...</span>
+                </div>
+              </div>
+            )}
+
             {environment !== 'Custom Space' && (compareMode || beforeAfterMode) && (
               <>
                 <div
@@ -1899,11 +2453,15 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
             <div className="absolute top-3 right-3 flex items-center gap-2">
               {environment === 'Custom Space' ? (
                 <button
-                  onClick={() => setShowCustomPins((v) => !v)}
+                  onClick={() => {
+                    const next = customTool === 'pins' ? 'tap' : 'pins';
+                    setCustomTool(next);
+                    setShowCustomPins(next === 'pins');
+                  }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-black/75 hover:bg-black/90 text-white rounded-lg transition-colors"
                 >
-                  {showCustomPins ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
-                  <span>{showCustomPins ? 'Hide Pins' : 'Adjust Corners'}</span>
+                  {customTool === 'pins' ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                  <span>{customTool === 'pins' ? 'Done Angle' : 'Perspective'}</span>
                 </button>
               ) : (
                 <button
@@ -1925,10 +2483,21 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
             </div>
 
             {environment === 'Custom Space' ? (
-              showCustomPins && (
+              !aiDetecting && (
                 <div className="absolute top-3 left-3 bg-black/75 text-white text-[11px] px-3 py-1.5 rounded-lg flex items-center gap-2 pointer-events-none">
-                  <Move className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />
-                  <span>Drag the 4 corner pins to fit your surface</span>
+                  {customTool === 'tap' && <MousePointerClick className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />}
+                  {customTool === 'paint' && <Brush className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />}
+                  {customTool === 'erase' && <Eraser className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />}
+                  {customTool === 'pins' && <Move className="w-3.5 h-3.5 text-[var(--sc-accent-light)]" />}
+                  <span>
+                    {customTool === 'tap'
+                      ? 'Click or tap directly on any floor, wall, stairs, or counter in your photo'
+                      : customTool === 'paint'
+                      ? 'Drag on the photo to brush granite onto extra areas'
+                      : customTool === 'erase'
+                      ? 'Drag over furniture or edges to erase granite'
+                      : 'Drag the 4 corner pins to tilt perspective angle'}
+                  </span>
                 </div>
               )
             ) : (
@@ -2099,24 +2668,110 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
 
               {environment === 'Custom Space' && (
                 <div className="mt-3 pt-3 border-t border-[var(--sc-border)] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-stone-700">
-                      Quick Fit Preset
-                    </span>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
-                      onClick={() => handleApplyCustomPreset(customPreset)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--sc-accent)] hover:underline"
+                      onClick={() => {
+                        setCustomTool('tap');
+                        setShowCustomPins(false);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 text-[11px] font-semibold rounded-lg border transition-colors ${
+                        customTool === 'tap'
+                          ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] border-[var(--sc-primary)]'
+                          : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)] hover:bg-stone-200'
+                      }`}
                     >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reset Corners</span>
+                      <MousePointerClick className="w-3.5 h-3.5" />
+                      <span>Tap Area</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCustomTool('paint');
+                        setShowCustomPins(false);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 text-[11px] font-semibold rounded-lg border transition-colors ${
+                        customTool === 'paint'
+                          ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] border-[var(--sc-primary)]'
+                          : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)] hover:bg-stone-200'
+                      }`}
+                    >
+                      <Brush className="w-3.5 h-3.5" />
+                      <span>Paint</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCustomTool('erase');
+                        setShowCustomPins(false);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 text-[11px] font-semibold rounded-lg border transition-colors ${
+                        customTool === 'erase'
+                          ? 'bg-[var(--sc-primary)] text-[var(--sc-primary-fg)] border-[var(--sc-primary)]'
+                          : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)] hover:bg-stone-200'
+                      }`}
+                    >
+                      <Eraser className="w-3.5 h-3.5" />
+                      <span>Erase</span>
                     </button>
                   </div>
+
+                  {(customTool === 'paint' || customTool === 'erase') && (
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[var(--sc-ink-muted)] font-medium">Brush Size</span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={64}
+                        value={brushSize}
+                        onChange={(e) => setBrushSize(Number(e.target.value))}
+                        className="flex-1 accent-[var(--sc-accent)]"
+                      />
+                      <span className="font-mono text-[var(--sc-ink-muted)] tabular-nums w-8 text-right">
+                        {brushSize}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      onClick={() =>
+                        void runAiSurfaceDetection(
+                          customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl,
+                          { includeRugs: aiIncludeRugs, autoSelectBest: true }
+                        )
+                      }
+                      disabled={aiDetecting}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-[var(--sc-accent)] text-white hover:opacity-90 disabled:opacity-60 transition-colors"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{aiDetecting ? 'Scanning Room...' : 'AI Auto-Detect'}</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const next = !aiIncludeRugs;
+                        setAiIncludeRugs(next);
+                        void runAiSurfaceDetection(
+                          customPhotoUrl || ROOM_SCENES['Custom Space'].imageUrl,
+                          {
+                            includeRugs: next,
+                            targetCategory: surfaceToTargetCategory(surface),
+                          }
+                        );
+                      }}
+                      className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border transition-colors ${
+                        !aiIncludeRugs
+                          ? 'bg-[var(--sc-accent-soft)] text-[var(--sc-accent)] border-[var(--sc-accent)]/40'
+                          : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)] border-[var(--sc-border)]'
+                      }`}
+                    >
+                      {aiIncludeRugs ? 'Cover Rugs' : 'Keep Rugs'}
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        ['floor', 'Floor Fit'],
-                        ['wall', 'Wall Fit'],
-                        ['countertop', 'Counter Fit'],
+                        ['floor', 'Floor'],
+                        ['wall', 'Wall'],
+                        ['countertop', 'Counter'],
                       ] as const
                     ).map(([presetKey, label]) => (
                       <button
@@ -2124,37 +2779,13 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
                         onClick={() => handleApplyCustomPreset(presetKey)}
                         className={`py-1.5 text-[11px] font-medium rounded-lg border transition-colors ${
                           customPreset === presetKey
-                            ? 'bg-[var(--sc-accent)] text-white border-[var(--sc-accent)]'
+                            ? 'bg-stone-800 text-white border-stone-800'
                             : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)] hover:bg-stone-200'
                         }`}
                       >
                         {label}
                       </button>
                     ))}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <button
-                      onClick={() => setAutoBlendCustom((v) => !v)}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-[11px] font-medium rounded-lg border transition-colors ${
-                        autoBlendCustom
-                          ? 'bg-[var(--sc-accent-soft)] text-[var(--sc-accent)] border-[var(--sc-accent)]/40'
-                          : 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink-muted)] border-[var(--sc-border)]'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Smart Object Fit</span>
-                    </button>
-                    <button
-                      onClick={() => setShowCustomPins((v) => !v)}
-                      className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-[11px] font-medium rounded-lg border transition-colors ${
-                        showCustomPins
-                          ? 'bg-[var(--sc-surface-muted)] text-[var(--sc-ink)] border-[var(--sc-border)]'
-                          : 'bg-stone-800 text-white border-stone-800'
-                      }`}
-                    >
-                      {showCustomPins ? <EyeOff className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
-                      <span>{showCustomPins ? 'Clean View' : 'Show Pins'}</span>
-                    </button>
                   </div>
                 </div>
               )}
@@ -2341,7 +2972,9 @@ export const RoomPreviewStudio: React.FC<RoomPreviewStudioProps> = ({
                 onPointerUp={handleCanvasPointerUp}
                 onPointerLeave={handleCanvasPointerUp}
                 className={`max-w-full max-h-full rounded-xl shadow-2xl aspect-[16/9] ${
-                  showCustomPins ? 'cursor-crosshair touch-none' : ''
+                  customTool === 'paint' || customTool === 'erase' || customTool === 'pins'
+                    ? 'cursor-crosshair touch-none'
+                    : 'cursor-pointer'
                 }`}
               />
             ) : (

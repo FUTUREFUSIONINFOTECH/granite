@@ -1,0 +1,21 @@
+Model: PP-MobileSeg-Base (ADE20K 150-class semantic segmentation)
+File: pp-mobileseg-base.onnx (FP32, ONNX Opset 17, SHA-256: 7ce5e6dd5ca4496bab5b995dc14b6c5218d48f75c0abbb5c90093473614c033f)
+Upstream Repository: https://github.com/PaddlePaddle/PaddleSeg
+ONNX Export Source: https://huggingface.co/srom5/pp-mobileseg-base-ade20k-onnx
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+Dataset Note:
+Trained on ADE20K (150 scene-parsing classes including class 3 = floor, class 0 = wall,
+class 28 = rug, class 53 = stairs, class 59 = stairway). Verify ADE20K dataset terms
+for custom retraining/redistribution workflows.

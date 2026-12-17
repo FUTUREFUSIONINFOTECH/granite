@@ -14,6 +14,52 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
 
+      // Serves & copies ONNX Runtime Web WASM/JSEP binaries under ./ort-wasm/
+      // Works seamlessly on root hosting and GitHub Pages subpath (/granite/ort-wasm/)
+      {
+        name: 'onnxruntime-web-wasm-assets',
+        configureServer(server) {
+          const ortDist = path.resolve(__dirname, 'node_modules/onnxruntime-web/dist');
+          server.middlewares.use('/ort-wasm', (req, res, next) => {
+            const cleanName = (req.url || '').split('?')[0].replace(/^\/+/, '');
+            if (!cleanName || cleanName.includes('..')) {
+              return next();
+            }
+            const filePath = path.join(ortDist, cleanName);
+            if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+              return next();
+            }
+            if (cleanName.endsWith('.wasm')) {
+              res.setHeader('Content-Type', 'application/wasm');
+            } else if (cleanName.endsWith('.mjs') || cleanName.endsWith('.js')) {
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            }
+            fs.createReadStream(filePath).pipe(res);
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          const ortDist = path.resolve(__dirname, 'node_modules/onnxruntime-web/dist');
+          const targetDir = path.resolve(distDir, 'ort-wasm');
+          const runtimeFiles = [
+            'ort-wasm-simd-threaded.mjs',
+            'ort-wasm-simd-threaded.wasm',
+            'ort-wasm-simd-threaded.jsep.mjs',
+            'ort-wasm-simd-threaded.jsep.wasm',
+          ];
+          if (fs.existsSync(distDir) && fs.existsSync(ortDist)) {
+            fs.mkdirSync(targetDir, { recursive: true });
+            runtimeFiles.forEach((f) => {
+              const src = path.join(ortDist, f);
+              if (fs.existsSync(src)) {
+                fs.copyFileSync(src, path.join(targetDir, f));
+              }
+            });
+          }
+        },
+      },
+
       // Copies src/assets into dist/
       // Do not remove.
       {
