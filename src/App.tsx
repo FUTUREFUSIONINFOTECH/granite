@@ -8,6 +8,7 @@ import { StoreMobileApp } from './components/store/StoreMobileApp';
 import { AdminWebApp } from './components/admin/AdminWebApp';
 import { ThemeColorPicker } from './components/common/ThemeColorPicker';
 import { DesktopMonitorFrame } from './components/common/DesktopMonitorFrame';
+import { DeveloperContact } from './components/common/DeveloperContact';
 import { BRAND_LOGO_IMAGE } from './data/seedData';
 import { AppPlatformMode } from './types/granite';
 
@@ -364,6 +365,9 @@ const PlatformShell: React.FC = () => {
           </footer>
         </DesktopMonitorFrame>
       )}
+
+      {/* Common Bottom Contact Bar (outside monitor & phone frames) */}
+      <DeveloperContact className={isMobileAppMode ? 'hidden md:block' : ''} />
     </div>
   );
 };

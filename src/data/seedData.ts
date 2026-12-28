@@ -32,6 +32,14 @@ import graniteEmeraldPearlImg from '../assets/images/granite_emerald_pearl_17973
 import graniteColonialGoldImg from '../assets/images/granite_colonial_gold_1797329717538.jpg';
 
 export const BRAND_LOGO_IMAGE = './assets/aistudio/WhatsApp_Image_2026-12-15_at_6.59.50_PM_86efe558.jpeg';
+export const FUTURE_FUSION_LOGO_IMAGE = './assets/aistudio/WhatsApp_Image_2026-12-02_at_10.43.21_AM_07f98a4f.jpeg';
+export const FUTURE_FUSION_CONTACT = {
+  name: 'Future Fusion Info Tech',
+  email: 'futurefusioninfotech@gmail.com',
+  whatsappDisplay: '95005 53499',
+  whatsappHref: 'https://wa.me/919500553499',
+  website: 'https://futurefusioninfotech.com/',
+} as const;
 
 export const HERO_SHOWROOM_IMAGE = heroShowroomImg;
 export const KITCHEN_SCENE_IMAGE = kitchenSceneImg;
